@@ -1,0 +1,26 @@
+<section class="panel">
+  <h2>AI candidates and prior outcomes</h2>
+  <p class="muted">Advisory only. Ranking uses your independently verified single-action plans for this incident in the last 90 days. An outcome does not establish cause.</p>
+  {% if feedback.candidates %}
+  <ol>
+    {% for item in feedback.candidates %}
+    <li><strong>{{ item.kind }}</strong>{% if item.parameters.window_minutes %} ({{ item.parameters.window_minutes }} min){% endif %} — {{ item.rationale }}
+      <p>{{ item.passed }} passed ({{ item.confirmed }} with recovery evidence) · {{ item.failed }} failed</p>
+    </li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+  {% if feedback.cautions %}
+  <h3>Repeated failures — excluded from ranked suggestions</h3>
+  <ul>{% for item in feedback.cautions %}
+    <li>{{ item.kind }}{% if item.parameters.window_minutes %} ({{ item.parameters.window_minutes }} min){% endif %} · {{ item.failed }} failed, no passes. Reassess before proposing again.</li>
+  {% endfor %}</ul>
+  {% endif %}
+  {% if feedback.recent %}
+  <h3>Recent verified plans</h3>
+  <p>Across {{ feedback.totals.plans }} plans, {{ feedback.totals.selected }} of {{ feedback.totals.suggested }} AI candidates matched selected actions. Verifier ratings by plan: {{ feedback.totals.helpful }} helpful · {{ feedback.totals.unhelpful }} unhelpful.</p>
+  <ul>{% for item in feedback.recent %}
+    <li><a href="{% url 'dashboard:plan_detail' item.pk %}">Plan #{{ item.pk }}</a> · {{ item.actions }} · {% if item.passed %}Passed{% else %}Failed{% endif %}{% if item.confirmed %} · Recovery evidence confirmed{% endif %}</li>
+  {% endfor %}</ul>
+  {% else %}<p>No matching verified history yet.</p>{% endif %}
+</section>

@@ -159,3 +159,128 @@ cancel and submit a fresh plan. Rejection, cancellation, outcome reporting and
 verification retain their existing role and state checks. Old structured
 read-only plans keep their digest. Replan old changes and text-only plans
 before starting work. Historical text-only approval is review only.
+
+## 8.3.4 — Optional isolated read-only checks
+
+Apply dashboard migration 0006. Keep the controlled workflow flags on.
+The additional OPSHUB_ISOLATED_CHECKS_ENABLED flag defaults to 0. Set it
+to 1 only on a Linux runtime with libseccomp.so.2 available, PostgreSQL row
+locks and a trusted, read-only application installation. Restart all processes.
+Use a non-root service account. No Docker socket or worker credentials are needed.
+
+For a supported structured plan, an independent reviewer can explicitly
+approve one isolated run in addition to manual review. Ordinary approval
+never grants execution. The owner must separately select Run approved isolated
+checks once while approval is current. Neither step happens automatically.
+The existing CSRF-protected decision form binds both to the state and digest.
+Starting manual work first closes this option. Manual reporting and independent
+verification are still required. Completion describes computation only.
+
+Supported plans contain exclusively the following actions:
+
+* review_evidence counts characters, lines and literal occurrences of error,
+  failed, exited and timeout in the selected evidence.
+* inspect_container summarizes the latest stored exact-name Docker observation.
+* observe_metrics summarizes peak CPU and memory over up to 200 most recent
+  Docker samples in the selected window.
+* review_build summarizes the latest updated exact-name Jenkins record.
+
+Latest records may be stale. No live infrastructure access, alert processing,
+escalation, restart or build retry is provided. Unsupported or mixed plans
+retain manual review only. No recovery verdict is inferred.
+
+The web process reads scoped collector fields and sends a bounded JSON
+projection to a fixed Python subprocess with isolated imports, empty environment
+and closed extra descriptors. The child installs a default-kill syscall filter
+before reading input. It has no file-open, socket or process creation calls.
+The limits per worker are 128 MiB address space, one CPU second and three
+seconds elapsed. Setup failure, invalid output, missing observations or timeout
+stop subsequent steps. There is no fallback to legacy tools or model code.
+This isolates fixed computations and does not sandbox arbitrary programs.
+
+Each request commits a one-use claim before processing. Each step locks the
+incident, plan and attempt, rechecks policy, identities, approval, expiry and
+digest, then commits its numeric/boolean results before continuing. A cancellation
+can take effect between steps. A crash cannot replay the attempt. The existing
+expiry sweep closes interrupted runs after 30 seconds. Review partial results
+and submit a fresh plan for another attempt. Disable the extra flag to stop
+new checks without disabling the controlled workflow.
+
+## 8.3.5 — Automatic recovery verification
+
+Apply dashboard migration 0007. Set OPSHUB_RECOVERY_VERIFICATION_ENABLED=1
+alongside the controlled workflow flags and restart all services to enroll
+new outcome reports. The default is off. Existing manual reports retain their
+original workflow. Turning enrollment off does not remove a recorded gate.
+This feature reads collector data independently of the isolated checks flag.
+No model output, manual note or isolated process exit code proves recovery.
+
+Celery diagnostic mode schedules opshub.workflow.verify once a minute on
+opshub.maintenance. Otherwise run the following command every minute:
+
+```sh
+python manage.py verify_workflow_recovery
+```
+
+The sweep checks up to 100 due plans, oldest assessment first. Monitor
+throughput and collector cadence. Use a collection interval well below 60
+seconds. A check requires a resolved incident with unchanged occurrence and
+scope plus three distinct healthy source timestamps after the report spanning
+at least two minutes. The latest sample must be at most 90 seconds old and
+successive samples at most 90 seconds apart. Missing, future, stale or
+unhealthy data resets the streak. The panel retains the first and last two
+timestamps. These are sampled observations. Short failures can be missed
+when collectors overwrite rows between checks.
+
+* Docker requires running, no OOM and a stable restart count. Healthcheck
+  incidents additionally require explicit healthy status.
+* Jenkins requires a successful build newer than the failed number, observed
+  after reporting and covered by a successful Jenkins collection. Heartbeats
+  alone cannot advance the streak. Changing build number restarts the window.
+* Prometheus and Alertmanager require an explicit NORMAL row matching the
+  incident fingerprint, including the provider and applicable label set.
+  At most 200 recent same-name candidates are searched. Absence is unknown.
+
+A changed scope or occurrence, invalid report binding or 30-minute deadline
+ends eligibility. Record failure or cancel and replan. Reviewers can still
+record failure without healthy telemetry. The last assessment remains visible
+with its timestamp. A pass rechecks telemetry under the incident and plan
+locks. Status changes appear in the workflow history. Only an independent
+human verifier can pass the plan after reviewing its specific criteria.
+The assessment never resolves incidents, runs changes or initiates retries.
+
+## 8.3.6 — Outcome feedback for human planning
+
+Migrate through dashboard 0008. Set OPSHUB_AGENTIC_FEEDBACK_ENABLED=1
+with the controlled workflow flags and restart the web processes to opt in.
+The default is off. Disabling the flag stops new snapshots, ratings and ranking.
+Existing plan history remains visible to authorized readers.
+
+At proposal time, validated original model candidates are frozen in the
+digest-bound report, including an empty list when none are valid. Inspect
+the original suggestions on the review page. During pass or fail only, the
+independent verifier can rate the set as helpful or unhelpful, or abstain.
+The rating is recorded on the same event as the decision. A failed plan may
+still have useful suggestions. A pass may reflect a different human choice.
+
+AI Lab and the proposal form compute guidance locally from up to 50 recent
+verification events in 90 days for the same owner and incident, across
+occurrences. Scope identity, current policy assessment, catalog validation,
+plan digest, terminal event and verifier identity must match. Rejected,
+cancelled, unverified and pre-enrollment plans do not contribute. The five
+latest matching plans are linked. Counts compare suggested and selected
+kinds with exact parameters, regardless of rationale. A match does not
+prove that the suggestion caused the selection or that the action ran.
+
+Only single-action outcomes rank matching structured candidates. The score
+is (passes + 1) / (passes + failures + 2). Ties preserve model order.
+Two or more failures without a pass move the candidate into a caution list.
+The full permitted catalog remains available for human planning. Multi-action
+plans contribute only to history and selection and rating totals. Recovery
+evidence is indicated separately from manual verification. Ratings do not
+change the outcome score.
+
+This is advisory presentation. It never sends prior notes or telemetry to a
+model, trains model weights, changes the model's original answer, authorizes
+actions, or relaxes approval and recovery gates. Free-text recommendations
+are outside the structured ranking. No historical data backfill is required.

@@ -81,6 +81,7 @@ class RemediationPlan(models.Model):
 
 
 class PlanEvent(models.Model):
+    ai_rating = models.CharField(max_length=12, default='', blank=True)
     plan = models.ForeignKey(RemediationPlan, on_delete=models.PROTECT, related_name='events')
     actor = models.CharField(max_length=160)
     actor_id_snapshot = models.CharField(max_length=64, blank=True)
@@ -92,3 +93,25 @@ class PlanEvent(models.Model):
 
     class Meta:
         ordering = ['created_at', 'pk']
+
+
+class IsolatedRun(models.Model):
+    """One explicit grant and at most one attempt per approved plan."""
+    plan = models.OneToOneField(RemediationPlan, on_delete=models.PROTECT, related_name='isolated_run')
+    approval = models.OneToOneField(PlanEvent, on_delete=models.PROTECT)
+    status = models.CharField(max_length=16, default='ready')
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    results = models.JSONField(default=list, blank=True)
+
+
+class RecoveryCheck(models.Model):
+    """Bounded observation window following a human outcome report."""
+    plan = models.OneToOneField(RemediationPlan, on_delete=models.PROTECT, related_name='recovery')
+    report = models.OneToOneField(PlanEvent, on_delete=models.PROTECT)
+    status = models.CharField(max_length=20, default='pending')
+    reason = models.CharField(max_length=160, default='Waiting for post-report telemetry.')
+    checked_at = models.DateTimeField(db_index=True)
+    deadline = models.DateTimeField()
+    samples = models.JSONField(default=list, blank=True)
+    baseline = models.CharField(max_length=64, blank=True)

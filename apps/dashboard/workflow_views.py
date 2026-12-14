@@ -8,6 +8,8 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
+from django.conf import settings
+from .feedback import guidance
 from .models import DiagnosticJob
 from .views import operator_view
 from .workflow import (WorkflowConflict, actions_for, current_policy, effective_state, eligible, enabled,
@@ -73,8 +75,9 @@ StructuredActions = formset_factory(StructuredActionForm, formset=ActionFormSet,
 
 
 class TransitionForm(forms.Form):
+    ai_rating = forms.ChoiceField(required=False, choices=[('helpful', 'Helpful'), ('unhelpful', 'Unhelpful')])
     action = forms.ChoiceField(choices=[(key, key) for key in
-        ('approve', 'reject', 'start', 'report', 'pass', 'fail', 'cancel')])
+        ('approve', 'approve_checks', 'run_checks', 'reject', 'start', 'report', 'pass', 'fail', 'cancel')])
     expected_state = forms.CharField(max_length=24)
     expected_digest = forms.RegexField(regex=r'^[0-9a-f]{64}$')
     note = forms.CharField(max_length=2000)
@@ -120,7 +123,8 @@ def plan_create(request, job_id):
             form.add_error(None, str(exc))
         else:
             return redirect('dashboard:plan_detail', pk=plan.pk)
-    return render(request, 'dashboard/plan_form.html', {'form': form, 'job': job, 'action_forms': action_forms},
+    return render(request, 'dashboard/plan_form.html', {'form': form, 'job': job, 'action_forms': action_forms,
+        'feedback': guidance(job, request.user)},
         status=400 if request.method == 'POST' else 200)
 
 
@@ -132,6 +136,9 @@ def plan_detail(request, pk):
     policy = current_policy(plan, request.user)
     return render(request, 'dashboard/plan_detail.html', {'plan': plan, 'policy': policy,
         'state': effective_state(plan), 'actions': actions_for(plan, request.user, policy=policy),
+        'can_rate': (settings.OPSHUB_AGENTIC_FEEDBACK_ENABLED and plan.state == 'verify'
+            and plan.owner_id != request.user.pk and verifier(request.user)
+            and bool(plan.report_snapshot.get('action_candidates'))),
         'events': plan.events.all()})
 
 
@@ -147,8 +154,11 @@ def plan_transition(request, pk):
     data = form.cleaned_data
     try:
         transition(request.user, pk, action=data['action'], expected_state=data['expected_state'],
-            expected_digest=data['expected_digest'], note=data['note'])
+            expected_digest=data['expected_digest'], note=data['note'], ai_rating=data['ai_rating'])
     except WorkflowConflict as exc:
         return render(request, 'dashboard/plan_error.html', {'pk': pk, 'error': str(exc)}, status=409)
+    if data['action'] == 'run_checks':
+        messages.info(request, 'Isolated attempt recorded. Check step results before proceeding.')
+        return redirect('dashboard:plan_detail', pk=pk)
     messages.success(request, 'Workflow state recorded. No infrastructure command was executed.')
     return redirect('dashboard:plan_detail', pk=pk)

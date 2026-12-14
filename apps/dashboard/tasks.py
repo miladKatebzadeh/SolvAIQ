@@ -144,3 +144,9 @@ def run_diagnostic(job_id, token):
 def expire_workflow_plans():
     from .workflow import expire_due
     return expire_due()
+
+
+@shared_task(name='opshub.workflow.verify', ignore_result=True, soft_time_limit=40, time_limit=50)
+def verify_workflow_recovery():
+    from .workflow import verify_due
+    return verify_due()

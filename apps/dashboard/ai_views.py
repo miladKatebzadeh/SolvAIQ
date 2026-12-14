@@ -8,6 +8,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods, require_safe
 
 from apps.incidents.models import Incident
+from .feedback import guidance
 from .models import DiagnosticJob
 from .views import operator_view
 
@@ -59,4 +60,5 @@ def diagnostic_detail(request, pk):
     plan = getattr(job, 'remediation_plan', None) if enabled() and proposer(request.user) else None
     return render(request, 'dashboard/diagnostic_detail.html', {'job': job,
         'diagnostic_backend': settings.OPSHUB_DIAGNOSTIC_BACKEND, 'plan': plan,
+        'feedback': guidance(job, request.user),
         'can_propose': enabled() and proposer(request.user) and eligible(job) and plan is None})
