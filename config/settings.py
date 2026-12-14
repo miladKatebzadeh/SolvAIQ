@@ -63,7 +63,7 @@ TEMPLATES = [{
 }]
 WSGI_APPLICATION = 'config.wsgi.application'
 
-if TESTING:
+if TESTING and os.getenv('OPSHUB_TEST_POSTGRES') != '1':
     DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': BASE_DIR / 'test.sqlite3'}}
 else:
     DATABASES = {
@@ -147,3 +147,35 @@ CELERY_BEAT_SCHEDULE = {
         'options': {'queue': 'opshub.maintenance', 'expires': 15},
     },
 } if OPSHUB_DIAGNOSTIC_BACKEND == 'celery' else {}
+
+
+# Separate opt-in switches keep upgrades and rollback explicit.
+OPSHUB_KNOWLEDGE_BACKEND = os.getenv('OPSHUB_KNOWLEDGE_BACKEND', 'local').strip().lower()
+OPSHUB_COLLECTOR_BACKEND = os.getenv('OPSHUB_COLLECTOR_BACKEND', 'local').strip().lower()
+for backend in (OPSHUB_KNOWLEDGE_BACKEND, OPSHUB_COLLECTOR_BACKEND):
+    if backend not in ('local', 'celery'):
+        raise RuntimeError('Knowledge and collector backends must be local or celery.')
+if 'celery' in (OPSHUB_KNOWLEDGE_BACKEND, OPSHUB_COLLECTOR_BACKEND):
+    from urllib.parse import urlsplit
+    broker = urlsplit(CELERY_BROKER_URL)
+    if broker.scheme not in ('redis', 'rediss') or not broker.hostname:
+        raise RuntimeError('Configure a Redis broker URL.')
+    if os.getenv('OPSHUB_WORKSPACE_ID'):
+        raise RuntimeError('Celery knowledge/collector modes are not supported on hosted workspaces.')
+if OPSHUB_COLLECTOR_BACKEND == 'celery' and DATABASES['default']['ENGINE'] != 'django.db.backends.postgresql' and not TESTING:
+    raise RuntimeError('Celery telemetry collection requires PostgreSQL.')
+CELERY_TASK_ROUTES.update({
+    'opshub.knowledge.dispatch': {'queue': 'opshub.maintenance'},
+    'opshub.knowledge.index': {'queue': 'opshub.knowledge'},
+    'opshub.collector.cycle': {'queue': 'opshub.collector'},
+})
+if OPSHUB_KNOWLEDGE_BACKEND == 'celery':
+    CELERY_BEAT_SCHEDULE['dispatch-knowledge-index'] = {
+        'task': 'opshub.knowledge.dispatch', 'schedule': 5.0,
+        'options': {'queue': 'opshub.maintenance', 'expires': 15},
+    }
+if OPSHUB_COLLECTOR_BACKEND == 'celery':
+    CELERY_BEAT_SCHEDULE['collect-telemetry'] = {
+        'task': 'opshub.collector.cycle', 'schedule': 5.0,
+        'options': {'queue': 'opshub.collector', 'expires': 10},
+    }

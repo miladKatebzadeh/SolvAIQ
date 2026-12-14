@@ -142,6 +142,7 @@ def _candidate_from_chroma(results):
                 "heading_path": str(metadata.get("heading_path") or ""),
                 "distance": distance,
                 "retrieval_source": "chroma",
+                "index_revision": metadata.get("index_revision"),
                 "_id": raw_id or f"{document_id}:{metadata.get('chunk', item_index)}",
             })
     return candidates
@@ -276,10 +277,18 @@ def retrieve_runbooks(query, incident_family=None, limit=3):
     # through residual vectors when the vector service was unavailable.
     if chroma_candidates:
         ids = {item['document_id'] for item in chroma_candidates if item.get('document_id') is not None}
-        active_ids = set(KnowledgeDocument.objects.filter(
+        active = {pk: (revision, state) for pk, revision, state in KnowledgeDocument.objects.filter(
             pk__in=ids, archived_at__isnull=True, collection__archived_at__isnull=True
-        ).values_list('pk', flat=True))
-        chroma_candidates = [item for item in chroma_candidates if item.get('document_id') in active_ids]
+        ).values_list('pk', 'index_revision', 'index_status')}
+        def valid_revision(item):
+            row = active.get(item.get('document_id'))
+            if row is None:
+                return False
+            revision, state = row
+            if revision is None:
+                return not item.get('index_revision')
+            return state == 'ready' and str(revision) == item.get('index_revision')
+        chroma_candidates = [item for item in chroma_candidates if valid_revision(item)]
     postgres_candidates = _postgres_candidates(query)
     candidates = []
     seen = set()

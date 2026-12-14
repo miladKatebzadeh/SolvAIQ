@@ -12,6 +12,7 @@ from apps.audit.models import AuditEvent
 from .chroma import delete_document_vectors, get_chroma_collection, index_document
 from .ingestion import content_fingerprint, parse_front_matter
 from .models import KnowledgeCollection, KnowledgeDocument
+from .index_queue import enabled as async_index_enabled, prepare as prepare_index
 
 logger = logging.getLogger(__name__)
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
@@ -43,17 +44,26 @@ def _front_matter(content):
 
 
 def _index(document, source=None):
+    if async_index_enabled() or document.archived_at is not None:
+        return 0  # Durable queue state was committed with the document.
+    count = 0
     try:
         collection = get_chroma_collection()
-        if collection is None or not document.content:
-            return 0
-        metadata = document.metadata if isinstance(document.metadata, dict) else {}
-        return index_document(collection, document.pk, document.title, document.content,
-            source or metadata.get('source') or 'Manual Ingestion',
-            metadata=metadata, collection_id=document.collection_id)
+        if collection is not None and document.content:
+            metadata = document.metadata if isinstance(document.metadata, dict) else {}
+            extra = {'revision': document.index_revision} if document.index_revision else {}
+            count = index_document(collection, document.pk, document.title, document.content,
+                source or metadata.get('source') or 'Manual Ingestion',
+                metadata=metadata, collection_id=document.collection_id, **extra)
     except Exception:
         logger.exception('Chroma index failed for document %s', document.pk)
-        return 0
+    if document.index_revision:
+        state = 'ready' if count else 'failed'
+        KnowledgeDocument.objects.filter(pk=document.pk, index_revision=document.index_revision,
+            archived_at__isnull=True).update(index_status=state, index_chunks=count,
+                index_due_at=None, index_token=None)
+        document.index_status, document.index_chunks = state, count
+    return count
 
 
 def ingest_document(data, uploaded_file=None, *, actor='system', collection_id=None):
@@ -108,7 +118,7 @@ def ingest_document(data, uploaded_file=None, *, actor='system', collection_id=N
         collection = KnowledgeCollection.objects.select_for_update().get(pk=collection.pk)
         if collection.archived_at is not None:
             raise ValidationError({'collection': 'Collection is no longer available.'})
-        active_docs = KnowledgeDocument.objects.filter(collection=collection, archived_at__isnull=True)
+        active_docs = KnowledgeDocument.objects.select_for_update().filter(collection=collection, archived_at__isnull=True)
         document = active_docs.filter(external_id=external_id).first()
         if document is None and runbook_id:
             document = active_docs.filter(metadata__id=runbook_id).first()
@@ -123,6 +133,7 @@ def ingest_document(data, uploaded_file=None, *, actor='system', collection_id=N
                 raise ValidationError({'detail': 'A matching archived runbook already exists. Use a new runbook ID.'})
             document = KnowledgeDocument.objects.create(collection=collection, external_id=external_id,
                 title=title, content=content, metadata=metadata)
+        prepare_index(document)
         AuditEvent.objects.create(actor=actor, action='update' if updated else 'create',
             resource_type='document', resource_id=str(document.pk),
             payload={'title': title, **({'reason': 'idempotent knowledge ingestion'} if updated else {})})
@@ -130,11 +141,14 @@ def ingest_document(data, uploaded_file=None, *, actor='system', collection_id=N
 
 
 def update_document(serializer, *, actor='system', source=None):
-    content = serializer.validated_data.get('content', serializer.instance.content)
-    if not content or len(content.encode('utf-8')) > MAX_UPLOAD_BYTES:
-        raise ValidationError({'content': 'Provide nonempty text no larger than 25 MB.'})
-    front_matter = _front_matter(content)
     with transaction.atomic():
+        serializer.instance = KnowledgeDocument.objects.select_for_update().get(pk=serializer.instance.pk)
+        if serializer.instance.archived_at is not None:
+            raise ValidationError({'detail': 'Archived documents cannot be edited.'})
+        content = serializer.validated_data.get('content', serializer.instance.content)
+        if not content or len(content.encode('utf-8')) > MAX_UPLOAD_BYTES:
+            raise ValidationError({'content': 'Provide nonempty text no larger than 25 MB.'})
+        front_matter = _front_matter(content)
         document = serializer.save()
         metadata = document.metadata if isinstance(document.metadata, dict) else {}
         source = source or metadata.get('source') or 'Manual Ingestion'
@@ -143,6 +157,7 @@ def update_document(serializer, *, actor='system', source=None):
             **front_matter, 'title': document.title, 'source': source,
             'content_hash': content_fingerprint(document.content)}
         document.save(update_fields=['metadata', 'updated_at'])
+        prepare_index(document, archived=document.archived_at is not None)
         AuditEvent.objects.create(actor=actor, action='update', resource_type='document',
             resource_id=str(document.pk), payload={'title': document.title})
     return document, _index(document, source)
@@ -155,8 +170,12 @@ def archive_document(document, *, actor='system'):
             return
         document.archived_at = timezone.now()
         document.save(update_fields=['archived_at', 'updated_at'])
+        prepare_index(document, archived=True)
         AuditEvent.objects.create(actor=actor, action='delete', resource_type='document',
             resource_id=str(document.pk), payload={'mode': 'soft_delete'})
+    if document.index_revision is not None:
+        # Old revisions are not returned by retrieval; purge during maintenance.
+        return
     try:
         collection = get_chroma_collection()
         if collection is not None:

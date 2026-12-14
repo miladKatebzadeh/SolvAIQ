@@ -533,6 +533,9 @@ class StandaloneCollectorDaemon:
 
     @classmethod
     def run_continuous_loop(cls):
+        from django.conf import settings
+        if settings.OPSHUB_COLLECTOR_BACKEND != 'local':
+            raise RuntimeError('Standalone collector is disabled in Celery mode.')
         import time
         from apps.mcp.diagnostics import monitor_incident_daemon
 
@@ -551,3 +554,8 @@ class StandaloneCollectorDaemon:
             except Exception:
                 logger.exception('Collector loop fault')
             time.sleep(cls.scrape_interval())
+
+
+# Celery autodiscovery imports this module; the scheduled task is separate from
+# the legacy loop and deliberately never runs its automatic remediation hook.
+from .celery_cycle import collect_cycle  # noqa: E402,F401
