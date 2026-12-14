@@ -1,0 +1,8 @@
+{% extends 'dashboard/base.html' %}
+{% block title %}PDF import | OpsHub{% endblock %}
+{% block content %}
+<a href="{% url 'dashboard:knowledge' %}">← Knowledge base</a>
+<section class="panel"><h1>{{ job.filename }}</h1><p>PDF import #{{ job.pk }} · {{ job.get_status_display }} · Attempts {{ job.attempts }}/3</p>
+{% if job.status == 'queued' or job.status == 'running' %}<p>Extraction runs in the background. Vector indexing is queued separately after ingestion.</p><a href="">Refresh status</a>{% elif job.status == 'complete' and job.document_id %}<p>Text saved. <a href="{% url 'dashboard:document_detail' job.document_id %}">Open runbook and index status</a>.</p>{% else %}<p>{{ job.error|default:"Runbook no longer available." }}</p>{% endif %}
+</section>
+{% endblock %}

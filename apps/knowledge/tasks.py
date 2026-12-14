@@ -97,3 +97,7 @@ def index_runbook(pk, token):
     else:
         owned.filter(index_due_at__gt=timezone.now()).update(index_status='ready',
             index_token=None, index_due_at=None, index_chunks=count)
+
+
+# Autodiscovery registers the isolated PDF tasks.
+from .pdf_jobs import dispatch_pdf, ingest_pdf  # noqa: E402,F401

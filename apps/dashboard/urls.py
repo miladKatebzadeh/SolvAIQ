@@ -11,6 +11,7 @@ urlpatterns = [
     path('incidents/<int:pk>/', views.incident_detail, name='incident_detail'),
     path('incidents/<int:pk>/handoff/', views.incident_handoff, name='incident_handoff'),
     path('knowledge/', knowledge_views.knowledge, name='knowledge'),
+    path('knowledge/pdf/<int:pk>/', knowledge_views.pdf_job, name='pdf_job'),
     path('knowledge/new/', knowledge_views.document_create, name='document_create'),
     path('knowledge/documents/<int:pk>/', knowledge_views.document_detail, name='document_detail'),
     path('knowledge/documents/<int:pk>/edit/', knowledge_views.document_edit, name='document_edit'),

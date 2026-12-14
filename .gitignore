@@ -1,0 +1,12 @@
+# Runtime secrets and generated local files
+.env.runtime
+.env.runtime.*
+.env.local
+.env.local.*
+*.sqlite3
+celerybeat-schedule*
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+staticfiles/

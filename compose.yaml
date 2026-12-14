@@ -1,0 +1,124 @@
+# Local/private evaluation stack. Existing external infrastructure remains external.
+# Run with: docker compose --env-file .env.runtime up -d --build
+name: opshub
+x-app: &app
+  image: opshub-local:celery
+  build:
+    context: .
+    dockerfile: deployments/celery/Dockerfile
+  env_file: ${OPSHUB_ENV_FILE:-.env.runtime}
+  environment:
+    DB_ENGINE: django.db.backends.postgresql
+    DB_HOST: postgres
+    DB_PORT: "5432"
+    DB_NAME: ${DB_NAME:-opshub}
+    DB_USER: ${DB_USER:-opshub}
+    DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in runtime env}
+    OPSHUB_DJANGO_UI_ENABLED: "1"
+    OPSHUB_DIAGNOSTIC_BACKEND: celery
+    OPSHUB_KNOWLEDGE_BACKEND: celery
+    OPSHUB_COLLECTOR_BACKEND: celery
+    OPSHUB_PDF_ASYNC: "1"
+    OPSHUB_DISABLE_COLLECTOR: "1"
+    CELERY_BROKER_URL: redis://redis:6379/0
+    OPSHUB_TELEMETRY_CACHE_URL: redis://cache:6379/0
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 6m
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+x-worker: &worker
+  <<: *app
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${DB_NAME:-opshub}
+      POSTGRES_USER: ${DB_USER:-opshub}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in runtime env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - broker-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  cache:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    restart: unless-stopped
+  migrate:
+    <<: *app
+    command: ["sh", "-c", "python manage.py validate_runtime && python manage.py migrate --noinput"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+  web:
+    <<: *worker
+    ports:
+      - "127.0.0.1:${OPSHUB_WEB_PORT:-8000}:3000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/readyz/', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+  diagnostics:
+    <<: *worker
+    command: ["celery", "-A", "config", "worker", "-Q", "opshub.diagnostics", "-n", "diagnostics@%h", "--pool=prefork", "--concurrency=1", "--loglevel=INFO", "-E"]
+  maintenance:
+    <<: *worker
+    command: ["celery", "-A", "config", "worker", "-Q", "opshub.maintenance", "-n", "maintenance@%h", "--pool=prefork", "--concurrency=1", "--loglevel=INFO", "-E"]
+  knowledge:
+    <<: *worker
+    command: ["celery", "-A", "config", "worker", "-Q", "opshub.knowledge", "-n", "knowledge@%h", "--pool=prefork", "--concurrency=1", "--loglevel=INFO", "-E"]
+  collector:
+    <<: *worker
+    command: ["celery", "-A", "config", "worker", "-Q", "opshub.collector", "-n", "collector@%h", "--pool=prefork", "--concurrency=1", "--loglevel=INFO", "-E"]
+  pdf:
+    <<: *worker
+    command: ["celery", "-A", "config", "worker", "-Q", "opshub.pdf", "-n", "pdf@%h", "--pool=prefork", "--concurrency=1", "--max-tasks-per-child=10", "--loglevel=INFO", "-E"]
+    mem_limit: 768m
+  beat:
+    <<: *worker
+    command: ["celery", "-A", "config", "beat", "--loglevel=INFO", "--schedule=/tmp/opshub-beat"]
+  flower:
+    image: opshub-local:celery
+    command: ["celery", "--broker=redis://redis:6379/0", "flower", "--address=0.0.0.0", "--port=5555"]
+    environment:
+      FLOWER_BASIC_AUTH: ${FLOWER_BASIC_AUTH:?Set FLOWER_BASIC_AUTH in runtime env}
+      FLOWER_PERSISTENT: "False"
+    ports:
+      - "127.0.0.1:${OPSHUB_FLOWER_PORT:-5555}:5555"
+    depends_on:
+      web:
+        condition: service_started
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+volumes:
+  postgres-data:
+  broker-data:
