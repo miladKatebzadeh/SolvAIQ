@@ -1,0 +1,61 @@
+name: Standard MCP protocol
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+jobs:
+  mcp-protocol:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: opshub
+          POSTGRES_PASSWORD: ci-only-admin-password
+          POSTGRES_DB: opshub_mcp_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U opshub -d opshub_mcp_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      OPSHUB_DISABLE_LAYA: '1'
+      OPSHUB_DISABLE_COLLECTOR: '1'
+      OPSHUB_DJANGO_UI_ENABLED: '0'
+      OPSHUB_DIAGNOSTIC_BACKEND: local
+      OPSHUB_COLLECTOR_BACKEND: local
+      OPSHUB_KNOWLEDGE_BACKEND: local
+      OPSHUB_PDF_ASYNC: '0'
+      OPSHUB_CONTROLLED_WORKFLOW_ENABLED: '0'
+      OPSHUB_WORKSPACE_ID: ''
+      DB_ENGINE: django.db.backends.postgresql
+      DB_HOST: 127.0.0.1
+      DB_PORT: '5432'
+      DB_NAME: opshub_mcp_ci
+      DB_USER: opshub
+      DB_PASSWORD: ci-only-admin-password
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated SDK and migration dependencies
+        run: |
+          python -m pip install -r requirements-mcp.txt "Django>=5.1,<6.0" "djangorestframework>=3.15" "django-cors-headers>=4.4" "requests>=2.32" "PyYAML>=6.0" "python-dotenv>=1.0" "whitenoise>=6.8,<7" "cryptography>=43,<50" "celery[redis]>=5.5,<6" "pypdf>=5.0"
+      - name: Migrate disposable database
+        run: python manage.py migrate --noinput
+      - name: Provision restricted reader
+        env:
+          PGPASSWORD: ci-only-admin-password
+        run: |
+          psql -h 127.0.0.1 -U opshub -d opshub_mcp_ci -v ON_ERROR_STOP=1 -c "CREATE ROLE opshub_mcp_reader LOGIN PASSWORD 'ci-only-reader-password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
+          psql -h 127.0.0.1 -U opshub -d opshub_mcp_ci -v ON_ERROR_STOP=1 -f deployments/mcp/grant_reader.sql
+      - name: Validate configuration and real MCP stdio protocol
+        env:
+          OPSHUB_MCP_TEST: '1'
+          OPSHUB_MCP_TEST_ADMIN_DSN: host=127.0.0.1 dbname=opshub_mcp_ci user=opshub password=ci-only-admin-password
+          OPSHUB_MCP_DB_DSN: host=127.0.0.1 dbname=opshub_mcp_ci user=opshub_mcp_reader password=ci-only-reader-password
+        run: python -m unittest -v opshub_mcp.test_server opshub_mcp.test_protocol
