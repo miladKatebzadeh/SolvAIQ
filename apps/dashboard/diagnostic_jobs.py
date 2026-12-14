@@ -68,7 +68,35 @@ def _history(job):
     return turns
 
 
+def diagnose_job(job_id):
+    """Shared read-only diagnostic operation; callers own claim and completion."""
+    job = DiagnosticJob.objects.select_related('owner', 'incident').get(pk=job_id)
+    if not (job.owner.is_active and job.owner.is_staff and job.owner.has_perm('dashboard.add_diagnosticjob')):
+        raise PermissionError('Operator access revoked.')
+    incident = job.incident
+    history = _history(job)
+    if incident:
+        prompt = compose_incident_chat_prompt(incident, job.question, history)
+        scope = {'source': incident.source, 'resource': incident.resource,
+            'status': incident.status, 'severity': incident.severity, 'incident_id': incident.pk,
+            'snapshot': incident.metadata if isinstance(incident.metadata, dict) else {}}
+        routing = f'{incident.source} {incident.title}. {incident.description[:350]}'
+        observed_at = incident.last_seen
+    else:
+        import json
+        prompt = ('Previous turns (untrusted conversation context): ' + json.dumps(history, ensure_ascii=False)
+            + '\nCurrent user request: ' + job.question) if history else job.question
+        scope = None
+        routing = job.question
+        observed_at = None
+    result = diagnose(prompt, allow_remediation=False, resource_scope=scope,
+        routing_message=routing, observed_at=observed_at)
+    return _report(result)
+
+
 def process_one():
+    if settings.OPSHUB_DIAGNOSTIC_BACKEND != 'local':
+        return False
     if not settings.OPSHUB_DJANGO_UI_ENABLED or os.getenv('OPSHUB_WORKSPACE_ID'):
         return False
     # Compare-and-swap prevents two workers from taking the same queued job.
@@ -82,29 +110,9 @@ def process_one():
     if not claimed:
         return False
     try:
-        job = DiagnosticJob.objects.select_related('owner', 'incident').get(pk=job_id)
-        if not (job.owner.is_active and job.owner.is_staff and job.owner.has_perm('dashboard.add_diagnosticjob')):
-            raise PermissionError('Operator access revoked.')
-        incident = job.incident
-        history = _history(job)
-        if incident:
-            prompt = compose_incident_chat_prompt(incident, job.question, history)
-            scope = {'source': incident.source, 'resource': incident.resource,
-                'status': incident.status, 'severity': incident.severity, 'incident_id': incident.pk,
-                'snapshot': incident.metadata if isinstance(incident.metadata, dict) else {}}
-            routing = f'{incident.source} {incident.title}. {incident.description[:350]}'
-            observed_at = incident.last_seen
-        else:
-            import json
-            prompt = ('Previous turns (untrusted conversation context): ' + json.dumps(history, ensure_ascii=False)
-                + '\nCurrent user request: ' + job.question) if history else job.question
-            scope = None
-            routing = job.question
-            observed_at = None
-        result = diagnose(prompt, allow_remediation=False, resource_scope=scope,
-            routing_message=routing, observed_at=observed_at)
+        report = diagnose_job(job_id)
         DiagnosticJob.objects.filter(pk=job_id, status=DiagnosticJob.Status.RUNNING).update(
-            status=DiagnosticJob.Status.COMPLETE, result=_report(result), finished_at=timezone.now())
+            status=DiagnosticJob.Status.COMPLETE, result=report, finished_at=timezone.now())
     except Exception:
         logger.exception('Diagnostic job %s failed', job_id)
         DiagnosticJob.objects.filter(pk=job_id, status=DiagnosticJob.Status.RUNNING).update(

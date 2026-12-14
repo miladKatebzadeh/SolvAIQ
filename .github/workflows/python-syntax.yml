@@ -29,7 +29,7 @@ jobs:
           python-version: '3.12'
       - name: Install minimal Django diagnostic dependencies
         run: |
-          python -m pip install --disable-pip-version-check "Django>=5.1,<6.0" "djangorestframework>=3.15" "django-cors-headers>=4.4" "requests>=2.32" "PyYAML>=6.0" "python-dotenv>=1.0" "whitenoise>=6.8,<7" "cryptography>=43,<50"
+          python -m pip install --disable-pip-version-check "Django>=5.1,<6.0" "djangorestframework>=3.15" "django-cors-headers>=4.4" "requests>=2.32" "PyYAML>=6.0" "python-dotenv>=1.0" "whitenoise>=6.8,<7" "cryptography>=43,<50" "celery[redis]>=5.5,<6"
       - name: Run source and incident regression suite (SQLite)
         env:
           OPSHUB_DISABLE_LAYA: '1'
@@ -40,3 +40,31 @@ jobs:
           python manage.py check
           python manage.py makemigrations dashboard --check --dry-run
           python manage.py test apps.mcp.tests_incident_chat apps.mcp.tests_source_evidence apps.mcp.tests_incident_context apps.mcp.tests_diagnostic_reporting apps.mcp.tests_trace_presentation apps.dashboard apps.incidents.test_api apps.knowledge.tests --noinput
+
+  celery-redis:
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install diagnostic worker dependencies
+        run: python -m pip install "Django>=5.1,<6.0" "djangorestframework>=3.15" "django-cors-headers>=4.4" "requests>=2.32" "PyYAML>=6.0" "python-dotenv>=1.0" "whitenoise>=6.8,<7" "cryptography>=43,<50" "celery[redis]>=5.5,<6"
+      - name: Real Redis broker and Celery consumer smoke test
+        env:
+          OPSHUB_TEST_REDIS: '1'
+          OPSHUB_DISABLE_LAYA: '1'
+          OPSHUB_DISABLE_COLLECTOR: '1'
+          OPSHUB_DIAGNOSTIC_BACKEND: celery
+          CELERY_BROKER_URL: redis://127.0.0.1:6379/15
+        run: python manage.py test apps.dashboard.test_celery_transport --noinput

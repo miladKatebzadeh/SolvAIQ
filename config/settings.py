@@ -102,3 +102,48 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': ['config.permissions.OptionalAPIKey'],
     'DEFAULT_AUTHENTICATION_CLASSES': ['rest_framework.authentication.SessionAuthentication'],
 }
+
+
+# SQL remains the source of truth for diagnostic jobs and reports. Celery is
+# opt-in so existing installations can upgrade without changing process topology.
+OPSHUB_DIAGNOSTIC_BACKEND = os.getenv('OPSHUB_DIAGNOSTIC_BACKEND', 'local').strip().lower()
+if OPSHUB_DIAGNOSTIC_BACKEND not in ('local', 'celery'):
+    raise RuntimeError('OPSHUB_DIAGNOSTIC_BACKEND must be local or celery.')
+
+CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL', 'redis://127.0.0.1:6379/0')
+if OPSHUB_DIAGNOSTIC_BACKEND == 'celery':
+    from urllib.parse import urlsplit
+    broker = urlsplit(CELERY_BROKER_URL)
+    if broker.scheme not in ('redis', 'rediss') or not broker.hostname:
+        raise RuntimeError('Configure a Redis broker URL for Celery diagnostics.')
+CELERY_TASK_SERIALIZER = 'json'
+CELERY_ACCEPT_CONTENT = ['json']
+CELERY_RESULT_SERIALIZER = 'json'
+CELERY_TASK_IGNORE_RESULT = True
+CELERY_TASK_STORE_ERRORS_EVEN_IF_IGNORED = False
+CELERY_TASK_DEFAULT_QUEUE = 'opshub.maintenance'
+CELERY_TASK_ROUTES = {
+    'opshub.diagnostics.dispatch': {'queue': 'opshub.maintenance'},
+    'opshub.diagnostics.run': {'queue': 'opshub.diagnostics'},
+}
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+CELERY_BROKER_CONNECTION_TIMEOUT = 5
+CELERY_BROKER_TRANSPORT_OPTIONS = {
+    'visibility_timeout': 900,
+    'socket_connect_timeout': 5,
+    'socket_timeout': 5,
+    'retry_on_timeout': False,
+}
+CELERY_VISIBILITY_TIMEOUT = 900
+CELERY_TASK_PUBLISH_RETRY = False
+CELERY_ENABLE_UTC = True
+CELERY_TIMEZONE = 'UTC'
+CELERY_BEAT_MAX_LOOP_INTERVAL = 5
+CELERY_BEAT_SCHEDULE = {
+    'dispatch-persisted-diagnostics': {
+        'task': 'opshub.diagnostics.dispatch',
+        'schedule': 5.0,
+        'options': {'queue': 'opshub.maintenance', 'expires': 15},
+    },
+} if OPSHUB_DIAGNOSTIC_BACKEND == 'celery' else {}
