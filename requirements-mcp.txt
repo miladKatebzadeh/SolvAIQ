@@ -1,0 +1,4 @@
+# Independent MCP server environment; intentionally not part of the web runtime.
+mcp>=1.30,<2
+psycopg2-binary>=2.9,<3
+httpx>=0.28,<1
