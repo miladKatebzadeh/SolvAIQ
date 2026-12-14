@@ -109,7 +109,7 @@ to the report snapshot, not independently verified observations.
 Canonical action snapshots (including catalog version, target, effect, evidence
 text/index and parameters) are part of the plan digest. Approval/start revalidate
 the snapshot against the catalog. Legacy schema-1 manual plans retain their
-original digest and lifecycle; new plans cannot omit structured actions.
+original digest and review history; new plans cannot omit structured actions.
 No arbitrary command, URL, credential, tool ID or executable code field is
 accepted in action parameters. Rationale and manual notes are displayed as
 untrusted text and are never interpreted as commands. The catalog's effect is
@@ -119,5 +119,43 @@ semantics require a new version or explicit invalidation/replanning.
 Enable as in phase 1, migrate again and restart the same web/worker processes.
 Existing legacy reports may lack model candidates; operators can still select
 catalog actions if the report satisfies phase-1 eligibility. A real Ollama
-response quality benchmark, policy engine, automated executor and independent
+response quality benchmark, automated executor and independent
 telemetry verification are separate gates.
+
+## 8.3.3 — Policy and risk for manual work
+
+Apply dashboard migration 0005 before restarting all processes with the same
+configuration. The default is an empty inventory. Read-only actions are low
+risk and escalation is medium. Both retain staff permissions and independent
+review. Changes are high risk. Any failed rule blocks the entire submission,
+approval or manual start. No execution capability is added.
+
+Set OPSHUB_WORKFLOW_POLICY to a JSON string keyed by exact incident source
+and exact resource identifier. For example, for one staging container only:
+
+```json
+{"docker":{"api":{"environment":"staging","blast_radius":1,"allow":["restart_container"],"rollback_verified":["restart_container"]}}}
+```
+
+Only register unambiguous targets. If multiple environments share an identifier,
+leave it unconfigured. Operators must confirm the number of resources potentially
+affected, including downstream dependencies, and independently test rollback
+before listing a kind in rollback_verified. This is a deployment attestation,
+not live dependency discovery or a rollback test. Review the actual rollback
+procedure, stop conditions and any free text against the selected actions.
+Never treat approval as permission for unlisted work.
+
+Changes require development or staging, integer blast_radius of exactly one,
+and the kind in both lists. Production, unknown targets and malformed rules
+cannot authorize changes. In addition to phase 1 permissions, assign the
+owner to **OpsHub Change Operators** and the independent reviewer to
+**OpsHub Change Reviewers** through Django groups. Even superusers need
+explicit membership. The LLM, report metadata and browser supply no policy facts.
+
+The submitted risk snapshot is bound to the plan digest. Current rules and
+memberships are checked again under the workflow locks at approval and start.
+Increment VERSION when changing rule semantics. If the assessment changes,
+cancel and submit a fresh plan. Rejection, cancellation, outcome reporting and
+verification retain their existing role and state checks. Old structured
+read-only plans keep their digest. Replan old changes and text-only plans
+before starting work. Historical text-only approval is review only.

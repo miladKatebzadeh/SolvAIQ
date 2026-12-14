@@ -104,7 +104,7 @@ jobs:
           DB_NAME: opshub_ci
           DB_USER: opshub
           DB_PASSWORD: ci-only-password
-        run: python manage.py test apps.collector.test_postgres_lock apps.knowledge.test_index_queue apps.knowledge.test_pdf_jobs apps.dashboard.test_workflow apps.dashboard.test_workflow_postgres apps.dashboard.test_structured_actions --noinput
+        run: python manage.py test apps.collector.test_postgres_lock apps.knowledge.test_index_queue apps.knowledge.test_pdf_jobs apps.dashboard.test_workflow apps.dashboard.test_workflow_postgres apps.dashboard.test_structured_actions apps.dashboard.test_workflow_policy --noinput
 
 
   compose-config:

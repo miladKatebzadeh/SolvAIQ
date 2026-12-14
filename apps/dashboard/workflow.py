@@ -13,8 +13,9 @@ from django.db.models import Q
 from django.utils import timezone
 
 from apps.audit.models import AuditEvent
-from apps.mcp.action_schema import ActionError, bind_actions, validate_snapshot
+from apps.mcp.action_schema import ActionError, bind_actions
 from apps.incidents.models import Incident
+from .workflow_policy import assess, decision
 from .models import DiagnosticJob, PlanEvent, RemediationPlan
 
 S = RemediationPlan.State
@@ -73,6 +74,8 @@ def _digest(plan):
         'rollback': plan.rollback, 'verification': plan.verification}
     if plan.schema_version != 1:
         data.update(schema_version=plan.schema_version, actions=plan.action_snapshot)
+    if plan.policy_snapshot:
+        data.update(policy=plan.policy_snapshot)
     return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False,
         separators=(',', ':')).encode()).hexdigest()
 
@@ -169,22 +172,48 @@ def propose(actor, job_id, *, steps, rollback, verification, actions):
             'recommended_steps', 'verification_steps', 'engine_status', 'trace_id')},
         steps=steps, rollback=rollback, verification=verification, expires_at=now + REVIEW_TTL,
         schema_version=2, action_snapshot=snapshot)
+    plan.policy_snapshot = assess(plan)
+    policy = decision(plan, actor)
+    if policy['reasons']:
+        raise WorkflowConflict(' '.join(policy['reasons']))
     plan.digest = _digest(plan)
     plan.save()
     _record(plan, actor, '', 'Human-authored plan submitted for review. No execution authorized.')
     return plan
 
 
-def actions_for(plan, actor):
+def current_policy(plan, actor):
+    users = get_user_model().objects
+    owner = users.get(pk=plan.owner_id)
+    approver = None
+    if plan.state == S.APPROVED:
+        approval = plan.events.filter(to_state=S.APPROVED).last()
+        if approval and approval.digest == plan.digest:
+            approver = users.filter(pk=approval.actor_id_snapshot).first()
+    elif actor.pk != owner.pk:
+        approver = users.filter(pk=actor.pk).first()
+    result = decision(plan, owner, approver)
+    if not proposer(owner):
+        result['reasons'].append('Plan owner is no longer authorized.')
+    if plan.state == S.APPROVED or (plan.state == S.PROPOSED and actor.pk != owner.pk):
+        if approver is None or not reviewer(approver) or approver.pk == owner.pk:
+            result['reasons'].append('Independent reviewer authorization is required.')
+    return result
+
+
+def actions_for(plan, actor, *, policy=None):
     if not enabled() or not staff(actor):
         return []
     owner = plan.owner_id == actor.pk
     state = effective_state(plan)
     actions = []
     if state == S.PROPOSED and not owner and reviewer(actor):
-        actions += [('approve', 'Approve for manual work'), ('reject', 'Reject')]
+        if not (policy or current_policy(plan, actor))['reasons']:
+            actions.append(('approve', 'Approve for manual work'))
+        actions.append(('reject', 'Reject'))
     if state == S.APPROVED and owner and proposer(actor):
-        actions += [('start', 'Record start of manual work')]
+        if not (policy or current_policy(plan, actor))['reasons']:
+            actions.append(('start', 'Record start of manual work'))
     if state == S.MANUAL and owner and proposer(actor):
         actions += [('report', 'Submit manual outcome for verification')]
     if state == S.VERIFY and not owner and verifier(actor):
@@ -224,23 +253,15 @@ def transition(actor, plan_id, *, action, expected_state, expected_digest, note)
             raise WorkflowConflict('Plan snapshot integrity check failed.')
         if plan.schema_version not in (1, 2) or (plan.schema_version == 1 and plan.action_snapshot):
             raise WorkflowConflict('Unsupported plan schema.')
-        if plan.schema_version == 2 and action in ('approve', 'start'):
-            try:
-                validate_snapshot(plan.action_snapshot, plan.scope, plan.report_snapshot.get('evidence'))
-            except ActionError as exc:
-                raise WorkflowConflict(str(exc)) from exc
         now = timezone.now()
         changed = _expire_or_invalidate(plan, incident, now)
         if not changed:
+            policy = None
             if action in ('approve', 'start'):
-                if not proposer(get_user_model().objects.get(pk=plan.owner_id)):
-                    raise WorkflowConflict('Plan owner is no longer authorized.')
-            if action == 'start':
-                approval = plan.events.filter(to_state=S.APPROVED).last()
-                approver = get_user_model().objects.filter(pk=approval.actor_id_snapshot).first() if approval else None
-                if approver is None or not reviewer(approver) or approver.pk == plan.owner_id:
-                    raise WorkflowConflict('Approval is no longer valid. Cancel and submit a fresh plan.')
-            if action not in dict(actions_for(plan, actor)):
+                policy = current_policy(plan, actor)
+                if policy['reasons']:
+                    raise WorkflowConflict(' '.join(policy['reasons']))
+            if action not in dict(actions_for(plan, actor, policy=policy)):
                 raise WorkflowConflict('Transition is not allowed from the current state.')
             states = {'approve': S.APPROVED, 'reject': S.REJECTED, 'start': S.MANUAL,
                 'report': S.VERIFY, 'pass': S.PASSED, 'fail': S.FAILED, 'cancel': S.CANCELLED}

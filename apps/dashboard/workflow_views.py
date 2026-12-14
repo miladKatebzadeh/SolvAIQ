@@ -10,7 +10,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from .models import DiagnosticJob
 from .views import operator_view
-from .workflow import (WorkflowConflict, actions_for, effective_state, eligible, enabled,
+from .workflow import (WorkflowConflict, actions_for, current_policy, effective_state, eligible, enabled,
     propose, proposer, reviewer, transition, verifier, visible)
 
 
@@ -129,8 +129,9 @@ def plan_create(request, job_id):
 def plan_detail(request, pk):
     _available()
     plan = get_object_or_404(visible(request.user).select_related('incident', 'owner'), pk=pk)
-    return render(request, 'dashboard/plan_detail.html', {'plan': plan,
-        'state': effective_state(plan), 'actions': actions_for(plan, request.user),
+    policy = current_policy(plan, request.user)
+    return render(request, 'dashboard/plan_detail.html', {'plan': plan, 'policy': policy,
+        'state': effective_state(plan), 'actions': actions_for(plan, request.user, policy=policy),
         'events': plan.events.all()})
 
 
