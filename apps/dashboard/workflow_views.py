@@ -74,7 +74,7 @@ StructuredActions = formset_factory(StructuredActionForm, formset=ActionFormSet,
 
 class TransitionForm(forms.Form):
     action = forms.ChoiceField(choices=[(key, key) for key in
-        ('approve', 'reject', 'start', 'report', 'pass', 'fail', 'cancel')])
+        ('approve', 'approve_checks', 'run_checks', 'reject', 'start', 'report', 'pass', 'fail', 'cancel')])
     expected_state = forms.CharField(max_length=24)
     expected_digest = forms.RegexField(regex=r'^[0-9a-f]{64}$')
     note = forms.CharField(max_length=2000)
@@ -150,5 +150,8 @@ def plan_transition(request, pk):
             expected_digest=data['expected_digest'], note=data['note'])
     except WorkflowConflict as exc:
         return render(request, 'dashboard/plan_error.html', {'pk': pk, 'error': str(exc)}, status=409)
+    if data['action'] == 'run_checks':
+        messages.info(request, 'Isolated attempt recorded. Check step results before proceeding.')
+        return redirect('dashboard:plan_detail', pk=pk)
     messages.success(request, 'Workflow state recorded. No infrastructure command was executed.')
     return redirect('dashboard:plan_detail', pk=pk)

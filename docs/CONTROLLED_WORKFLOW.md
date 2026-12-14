@@ -159,3 +159,49 @@ cancel and submit a fresh plan. Rejection, cancellation, outcome reporting and
 verification retain their existing role and state checks. Old structured
 read-only plans keep their digest. Replan old changes and text-only plans
 before starting work. Historical text-only approval is review only.
+
+## 8.3.4 — Optional isolated read-only checks
+
+Apply dashboard migration 0006. Keep the controlled workflow flags on.
+The additional OPSHUB_ISOLATED_CHECKS_ENABLED flag defaults to 0. Set it
+to 1 only on a Linux runtime with libseccomp.so.2 available, PostgreSQL row
+locks and a trusted, read-only application installation. Restart all processes.
+Use a non-root service account. No Docker socket or worker credentials are needed.
+
+For a supported structured plan, an independent reviewer can explicitly
+approve one isolated run in addition to manual review. Ordinary approval
+never grants execution. The owner must separately select Run approved isolated
+checks once while approval is current. Neither step happens automatically.
+The existing CSRF-protected decision form binds both to the state and digest.
+Starting manual work first closes this option. Manual reporting and independent
+verification are still required. Completion describes computation only.
+
+Supported plans contain exclusively the following actions:
+
+* review_evidence counts characters, lines and literal occurrences of error,
+  failed, exited and timeout in the selected evidence.
+* inspect_container summarizes the latest stored exact-name Docker observation.
+* observe_metrics summarizes peak CPU and memory over up to 200 most recent
+  Docker samples in the selected window.
+* review_build summarizes the latest updated exact-name Jenkins record.
+
+Latest records may be stale. No live infrastructure access, alert processing,
+escalation, restart or build retry is provided. Unsupported or mixed plans
+retain manual review only. No recovery verdict is inferred.
+
+The web process reads scoped collector fields and sends a bounded JSON
+projection to a fixed Python subprocess with isolated imports, empty environment
+and closed extra descriptors. The child installs a default-kill syscall filter
+before reading input. It has no file-open, socket or process creation calls.
+The limits per worker are 128 MiB address space, one CPU second and three
+seconds elapsed. Setup failure, invalid output, missing observations or timeout
+stop subsequent steps. There is no fallback to legacy tools or model code.
+This isolates fixed computations and does not sandbox arbitrary programs.
+
+Each request commits a one-use claim before processing. Each step locks the
+incident, plan and attempt, rechecks policy, identities, approval, expiry and
+digest, then commits its numeric/boolean results before continuing. A cancellation
+can take effect between steps. A crash cannot replay the attempt. The existing
+expiry sweep closes interrupted runs after 30 seconds. Review partial results
+and submit a fresh plan for another attempt. Disable the extra flag to stop
+new checks without disabling the controlled workflow.

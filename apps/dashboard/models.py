@@ -92,3 +92,13 @@ class PlanEvent(models.Model):
 
     class Meta:
         ordering = ['created_at', 'pk']
+
+
+class IsolatedRun(models.Model):
+    """One explicit grant and at most one attempt per approved plan."""
+    plan = models.OneToOneField(RemediationPlan, on_delete=models.PROTECT, related_name='isolated_run')
+    approval = models.OneToOneField(PlanEvent, on_delete=models.PROTECT)
+    status = models.CharField(max_length=16, default='ready')
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    results = models.JSONField(default=list, blank=True)

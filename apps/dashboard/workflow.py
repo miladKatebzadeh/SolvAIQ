@@ -1,4 +1,4 @@
-"""Transactional human-reviewed workflow; deliberately no execution adapter."""
+"""Transactional human-reviewed workflow; optional isolated read-only checks."""
 import hashlib
 import json
 import os
@@ -16,7 +16,8 @@ from apps.audit.models import AuditEvent
 from apps.mcp.action_schema import ActionError, bind_actions
 from apps.incidents.models import Incident
 from .workflow_policy import assess, decision
-from .models import DiagnosticJob, PlanEvent, RemediationPlan
+from . import isolated_checks
+from .models import DiagnosticJob, IsolatedRun, PlanEvent, RemediationPlan
 
 S = RemediationPlan.State
 ACTIVE = (S.PROPOSED, S.APPROVED, S.MANUAL, S.VERIFY)
@@ -82,20 +83,21 @@ def _digest(plan):
 
 def _record(plan, actor, previous, note):
     username = actor.get_username() if actor else 'system'
-    PlanEvent.objects.create(plan=plan, actor=username[:160],
+    event = PlanEvent.objects.create(plan=plan, actor=username[:160],
         actor_id_snapshot=str(actor.pk) if actor else '', from_state=previous,
         to_state=plan.state, note=note, digest=plan.digest)
     # Keep detailed notes/evidence out of the legacy general audit API.
     AuditEvent.objects.create(actor=username[:160], action='workflow_transition',
         resource_type='remediation_plan', resource_id=str(plan.pk),
         payload={'from': previous, 'to': plan.state, 'digest': plan.digest})
+    return event
 
 
 def _move(plan, state, actor, note, expires=None):
     previous = plan.state
     plan.state, plan.expires_at = state, expires
     plan.save(update_fields=['state', 'expires_at', 'updated_at'])
-    _record(plan, actor, previous, note)
+    return _record(plan, actor, previous, note)
 
 
 def _scope_valid(plan, incident):
@@ -187,7 +189,7 @@ def current_policy(plan, actor):
     owner = users.get(pk=plan.owner_id)
     approver = None
     if plan.state == S.APPROVED:
-        approval = plan.events.filter(to_state=S.APPROVED).last()
+        approval = plan.events.filter(to_state=S.APPROVED, from_state=S.PROPOSED).last()
         if approval and approval.digest == plan.digest:
             approver = users.filter(pk=approval.actor_id_snapshot).first()
     elif actor.pk != owner.pk:
@@ -210,10 +212,16 @@ def actions_for(plan, actor, *, policy=None):
     if state == S.PROPOSED and not owner and reviewer(actor):
         if not (policy or current_policy(plan, actor))['reasons']:
             actions.append(('approve', 'Approve for manual work'))
+            if isolated_checks.supported(plan):
+                actions.append(('approve_checks', 'Approve manual review and one isolated read-only run'))
         actions.append(('reject', 'Reject'))
     if state == S.APPROVED and owner and proposer(actor):
         if not (policy or current_policy(plan, actor))['reasons']:
-            actions.append(('start', 'Record start of manual work'))
+            run = getattr(plan, 'isolated_run', None)
+            if run and run.status == 'ready' and isolated_checks.supported(plan):
+                actions.append(('run_checks', 'Run approved isolated checks once'))
+            if not run or not _busy(run):
+                actions.append(('start', 'Record start of manual work'))
     if state == S.MANUAL and owner and proposer(actor):
         actions += [('report', 'Submit manual outcome for verification')]
     if state == S.VERIFY and not owner and verifier(actor):
@@ -227,6 +235,8 @@ def transition(actor, plan_id, *, action, expected_state, expected_digest, note)
     if not enabled() or not staff(actor):
         raise PermissionDenied
     note = _required(note, 2000)
+    if action == 'run_checks':
+        return _run_checks(actor, plan_id, expected_state, expected_digest, note)
     changed = False
     with transaction.atomic():
         initial = visible(actor).filter(pk=plan_id).first()
@@ -237,7 +247,7 @@ def transition(actor, plan_id, *, action, expected_state, expected_digest, note)
         plan.incident = incident
         # Authorization is checked independently of any browser-supplied role/state.
         owner = actor.pk == plan.owner_id
-        if action in ('approve', 'reject') and (owner or not reviewer(actor)):
+        if action in ('approve', 'approve_checks', 'reject') and (owner or not reviewer(actor)):
             raise PermissionDenied
         if action in ('start', 'report') and (not owner or not proposer(actor)):
             raise PermissionDenied
@@ -245,7 +255,7 @@ def transition(actor, plan_id, *, action, expected_state, expected_digest, note)
             raise PermissionDenied
         if action == 'cancel' and not ((owner and proposer(actor)) or reviewer(actor)):
             raise PermissionDenied
-        if action not in ('approve', 'reject', 'start', 'report', 'pass', 'fail', 'cancel'):
+        if action not in ('approve', 'approve_checks', 'reject', 'start', 'report', 'pass', 'fail', 'cancel'):
             raise WorkflowConflict('Unknown transition.')
         if plan.state != expected_state or not compare_digest(plan.digest, expected_digest or ''):
             raise WorkflowConflict('Plan changed. Refresh before taking action.')
@@ -257,15 +267,18 @@ def transition(actor, plan_id, *, action, expected_state, expected_digest, note)
         changed = _expire_or_invalidate(plan, incident, now)
         if not changed:
             policy = None
-            if action in ('approve', 'start'):
+            if action in ('approve', 'approve_checks', 'start'):
                 policy = current_policy(plan, actor)
                 if policy['reasons']:
                     raise WorkflowConflict(' '.join(policy['reasons']))
             if action not in dict(actions_for(plan, actor, policy=policy)):
                 raise WorkflowConflict('Transition is not allowed from the current state.')
-            states = {'approve': S.APPROVED, 'reject': S.REJECTED, 'start': S.MANUAL,
+            states = {'approve': S.APPROVED, 'approve_checks': S.APPROVED, 'reject': S.REJECTED, 'start': S.MANUAL,
                 'report': S.VERIFY, 'pass': S.PASSED, 'fail': S.FAILED, 'cancel': S.CANCELLED}
-            _move(plan, states[action], actor, note, now + APPROVAL_TTL if action == 'approve' else None)
+            approval = states[action] == S.APPROVED
+            event = _move(plan, states[action], actor, note, now + APPROVAL_TTL if approval else None)
+            if action == 'approve_checks':
+                IsolatedRun.objects.create(plan=plan, approval=event)
     # Persist invalidation/expiry and its event before reporting the conflict.
     if changed:
         raise WorkflowConflict('Plan expired or the incident changed. Obtain a fresh analysis.')
@@ -277,6 +290,15 @@ def expire_due(limit=100):
     if not enabled():
         return 0
     now = timezone.now()
+    # A crashed request consumes the grant. Fence it under the same lock order.
+    stale = IsolatedRun.objects.filter(status='running', started_at__lte=now - timedelta(seconds=30))
+    for plan_id in list(stale.order_by('started_at').values_list('plan_id', flat=True)[:limit]):
+        with transaction.atomic():
+            plan, run = _locked_run(plan_id)
+            if run and run.status == 'running' and not _busy(run):
+                run.status, run.finished_at = 'aborted', timezone.now()
+                run.save(update_fields=['status', 'finished_at'])
+                _record(plan, None, plan.state, 'Interrupted isolated attempt closed without retry.')
     candidates = list(RemediationPlan.objects.filter(state__in=[S.PROPOSED, S.APPROVED])
         .filter(Q(expires_at__isnull=True) | Q(expires_at__lte=now))
         .order_by('expires_at', 'pk').values_list('pk', 'incident_id')[:limit])
@@ -288,3 +310,59 @@ def expire_due(limit=100):
             if plan is not None and _expire_or_invalidate(plan, incident, timezone.now()):
                 count += 1
     return count
+
+
+def _busy(run):
+    return run.status == 'running' and run.started_at + timedelta(seconds=30) > timezone.now()
+
+
+def _locked_run(plan_id):
+    incident_id = RemediationPlan.objects.values_list('incident_id', flat=True).get(pk=plan_id)
+    incident = Incident.objects.select_for_update().get(pk=incident_id)
+    plan = RemediationPlan.objects.select_for_update().get(pk=plan_id)
+    plan.incident = incident
+    run = IsolatedRun.objects.select_for_update().filter(plan=plan).first()
+    return plan, run
+
+
+def _authorized(plan, run, actor, digest):
+    if (not enabled() or not run or plan.owner_id != actor.pk or effective_state(plan) != S.APPROVED
+            or plan.digest != digest or _digest(plan) != digest or current_policy(plan, actor)['reasons']
+            or not isolated_checks.supported(plan)):
+        return False
+    return plan.events.filter(to_state=S.APPROVED, from_state=S.PROPOSED).last() == run.approval
+
+
+def _run_checks(actor, plan_id, state, digest, note):
+    """Commit a single-use claim before spawning. Never replay an interrupted attempt."""
+    with transaction.atomic(durable=True):
+        plan, run = _locked_run(plan_id)
+        if actor.pk != plan.owner_id:
+            raise PermissionDenied
+        if (state != S.APPROVED or not _authorized(plan, run, actor, digest)
+                or run.status != 'ready' or run.results):
+            raise WorkflowConflict('A current, unused isolated check approval is required.')
+        run.status, run.started_at = 'running', timezone.now()
+        run.save(update_fields=['status', 'started_at'])
+        _record(plan, actor, plan.state, 'Isolated checks requested. ' + note)
+    for index in range(len(plan.action_snapshot)):
+        with transaction.atomic(durable=True):
+            plan, run = _locked_run(plan_id)
+            if run.status != 'running':
+                raise WorkflowConflict('Attempt already closed.')
+            if not _busy(run) or not _authorized(plan, run, actor, digest):
+                run.status = 'aborted'
+            else:
+                result = isolated_checks.check(plan.action_snapshot[index])
+                run.results.append(result)
+                if result['status'] != 'complete':
+                    run.status = result['status']
+                elif index + 1 == len(plan.action_snapshot):
+                    run.status = 'complete'
+            if run.status != 'running':
+                run.finished_at = timezone.now()
+                _record(plan, actor, plan.state, 'Isolated checks: ' + run.status)
+            run.save(update_fields=['results', 'status', 'finished_at'])
+        if run.status != 'running':
+            break
+    return plan

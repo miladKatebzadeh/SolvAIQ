@@ -214,3 +214,4 @@ if OPSHUB_CONTROLLED_WORKFLOW_ENABLED and OPSHUB_DIAGNOSTIC_BACKEND == 'celery':
 
 # Exact source/resource policy JSON. Unconfigured targets cannot be changed.
 OPSHUB_WORKFLOW_POLICY = os.getenv('OPSHUB_WORKFLOW_POLICY', '{}')
+OPSHUB_ISOLATED_CHECKS_ENABLED = os.getenv('OPSHUB_ISOLATED_CHECKS_ENABLED', '0') == '1'
