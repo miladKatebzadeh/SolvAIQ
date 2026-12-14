@@ -33,7 +33,8 @@ class WorkflowRaceTests(TransactionTestCase):
         job = DiagnosticJob.objects.create(owner=owner, incident=incident, question='Review',
             status='complete', finished_at=now, result={'engine_status':'ok', 'evidence':['test'],
                 'review_scope':incident_scope(incident)})
-        plan = propose(owner, job.pk, steps='Review', rollback='Stop', verification='Confirm')
+        plan = propose(owner, job.pk, steps='Review', rollback='Stop', verification='Confirm',
+            actions=[{ 'kind': 'review_evidence', 'parameters': {}, 'rationale': 'Review observed failure', 'evidence_index': 0 }])
         barrier = Barrier(2)
         def attempt(pk):
             try:

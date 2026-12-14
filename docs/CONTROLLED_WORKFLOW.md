@@ -85,3 +85,39 @@ production authorization/security review and independent evidence-based
 verification still remain. Later phases should introduce typed policy-checked
 action schemas, a dedicated isolated executor, durable per-step checkpoints,
 and independent telemetry verification; never execute arbitrary generated code.
+
+
+## Phase 2 — structured action planning
+
+New plans use schema version 2 and require one to three typed actions from a
+server-owned versioned catalog. The existing diagnostic LLM may return optional
+`action_candidates` alongside its normal report; malformed, unknown, duplicate
+or cross-source candidates are discarded as a group, without failing diagnosis.
+No additional inference call is required. Candidates contain a type, strict
+parameters and rationale only; they are not approvals or runnable tool calls.
+
+The operator explicitly chooses each action, selects a report evidence item,
+and enters rationale. The target (incident ID, source, resource) is bound by
+the server. Only `observe_metrics` accepts a parameter (integer 5–60 minutes);
+other actions accept an empty object. The catalog includes evidence review,
+container inspection, build review, metric observation, alert review, manual
+container restart, manual build retry and escalation, filtered by incident source.
+Change-type entries are inert descriptions; no adapter is registered. Free-text
+manual steps, rollback and verification remain required. Evidence references bind
+to the report snapshot, not independently verified observations.
+
+Canonical action snapshots (including catalog version, target, effect, evidence
+text/index and parameters) are part of the plan digest. Approval/start revalidate
+the snapshot against the catalog. Legacy schema-1 manual plans retain their
+original digest and lifecycle; new plans cannot omit structured actions.
+No arbitrary command, URL, credential, tool ID or executable code field is
+accepted in action parameters. Rationale and manual notes are displayed as
+untrusted text and are never interpreted as commands. The catalog's effect is
+descriptive, not a risk score or a policy decision. Future changes to catalog
+semantics require a new version or explicit invalidation/replanning.
+
+Enable as in phase 1, migrate again and restart the same web/worker processes.
+Existing legacy reports may lack model candidates; operators can still select
+catalog actions if the report satisfies phase-1 eligibility. A real Ollama
+response quality benchmark, policy engine, automated executor and independent
+telemetry verification are separate gates.

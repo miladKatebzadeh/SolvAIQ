@@ -54,7 +54,8 @@ class WorkflowTests(TestCase):
 
     def plan(self, job=None):
         return propose(self.owner, (job or self.job).pk, steps='Inspect service and follow approved runbook.',
-            rollback='Stop and revert via change procedure.', verification='Review error rate and service health.')
+            rollback='Stop and revert via change procedure.', verification='Review error rate and service health.',
+            actions=[{ 'kind': 'review_evidence', 'parameters': {}, 'rationale': 'Review observed failure', 'evidence_index': 0 }])
 
     def move(self, plan, actor, action, **kwargs):
         return transition(actor, plan.pk, action=action,
@@ -182,7 +183,9 @@ class WorkflowTests(TestCase):
     def test_ui_submission_requires_confirmation_and_owner(self):
         path = reverse('dashboard:plan_create', args=[self.job.pk])
         self.client.force_login(self.owner)
-        data = {'steps':'Manual plan', 'rollback':'Stop', 'verification':'Check status'}
+        data = {'steps':'Manual plan', 'rollback':'Stop', 'verification':'Check status',
+            'actions-TOTAL_FORMS':'1', 'actions-INITIAL_FORMS':'0', 'actions-0-kind':'review_evidence',
+            'actions-0-evidence_index':'0', 'actions-0-rationale':'Review observed failure'}
         self.assertEqual(self.client.post(path, data).status_code, 400)
         self.assertFalse(RemediationPlan.objects.exists())
         data['confirm'] = 'on'

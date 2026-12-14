@@ -96,6 +96,9 @@ def diagnose_job(job_id):
     report = _report(result)
     if review_scope:
         report['review_scope'] = review_scope
+        if settings.OPSHUB_CONTROLLED_WORKFLOW_ENABLED and report['engine_status'] == 'ok':
+            from apps.mcp.action_schema import model_candidates
+            report['action_candidates'] = model_candidates(result.get('reply'), review_scope['source'])
     return report
 
 

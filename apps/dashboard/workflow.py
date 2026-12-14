@@ -13,6 +13,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from apps.audit.models import AuditEvent
+from apps.mcp.action_schema import ActionError, bind_actions, validate_snapshot
 from apps.incidents.models import Incident
 from .models import DiagnosticJob, PlanEvent, RemediationPlan
 
@@ -70,6 +71,8 @@ def _digest(plan):
     data = {'job': plan.job_id, 'incident': plan.incident_id, 'owner': plan.owner_id,
         'scope': plan.scope, 'report': plan.report_snapshot, 'steps': plan.steps,
         'rollback': plan.rollback, 'verification': plan.verification}
+    if plan.schema_version != 1:
+        data.update(schema_version=plan.schema_version, actions=plan.action_snapshot)
     return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False,
         separators=(',', ':')).encode()).hexdigest()
 
@@ -136,7 +139,7 @@ def eligible(job, now=None):
 
 
 @transaction.atomic
-def propose(actor, job_id, *, steps, rollback, verification):
+def propose(actor, job_id, *, steps, rollback, verification, actions):
     if not enabled() or not proposer(actor):
         raise PermissionDenied
     steps, rollback, verification = (_required(v, 4000) for v in (steps, rollback, verification))
@@ -157,10 +160,15 @@ def propose(actor, job_id, *, steps, rollback, verification):
     if RemediationPlan.objects.filter(incident=incident, state__in=ACTIVE).exists():
         raise WorkflowConflict('An active plan already exists for this incident.')
     report = job.result
+    try:
+        snapshot = bind_actions(actions, incident_scope(incident), report.get('evidence'))
+    except ActionError as exc:
+        raise WorkflowConflict(str(exc)) from exc
     plan = RemediationPlan(job=job, incident=incident, owner=actor, scope=incident_scope(incident),
         report_snapshot={k: report.get(k) for k in ('title', 'summary', 'root_cause', 'evidence',
             'recommended_steps', 'verification_steps', 'engine_status', 'trace_id')},
-        steps=steps, rollback=rollback, verification=verification, expires_at=now + REVIEW_TTL)
+        steps=steps, rollback=rollback, verification=verification, expires_at=now + REVIEW_TTL,
+        schema_version=2, action_snapshot=snapshot)
     plan.digest = _digest(plan)
     plan.save()
     _record(plan, actor, '', 'Human-authored plan submitted for review. No execution authorized.')
@@ -214,6 +222,13 @@ def transition(actor, plan_id, *, action, expected_state, expected_digest, note)
             raise WorkflowConflict('Plan changed. Refresh before taking action.')
         if not compare_digest(plan.digest, _digest(plan)):
             raise WorkflowConflict('Plan snapshot integrity check failed.')
+        if plan.schema_version not in (1, 2) or (plan.schema_version == 1 and plan.action_snapshot):
+            raise WorkflowConflict('Unsupported plan schema.')
+        if plan.schema_version == 2 and action in ('approve', 'start'):
+            try:
+                validate_snapshot(plan.action_snapshot, plan.scope, plan.report_snapshot.get('evidence'))
+            except ActionError as exc:
+                raise WorkflowConflict(str(exc)) from exc
         now = timezone.now()
         changed = _expire_or_invalidate(plan, incident, now)
         if not changed:

@@ -61,6 +61,8 @@ class RemediationPlan(models.Model):
     rollback = models.TextField()
     verification = models.TextField()
     digest = models.CharField(max_length=64)
+    schema_version = models.PositiveSmallIntegerField(default=1)
+    action_snapshot = models.JSONField(default=list, blank=True)
     expires_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

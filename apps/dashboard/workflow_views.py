@@ -1,4 +1,6 @@
 from django import forms
+from django.forms import BaseFormSet, formset_factory
+from apps.mcp.action_schema import catalog_for, MAX_ACTIONS
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
@@ -20,6 +22,54 @@ class PlanForm(forms.Form):
     verification = forms.CharField(max_length=4000, widget=forms.Textarea(attrs={'rows': 4}),
         label='Verification criteria')
     confirm = forms.BooleanField(label='I reviewed the evidence and wrote a manual plan; AI suggestions are not authorization.')
+
+
+class StructuredActionForm(forms.Form):
+    kind = forms.ChoiceField(choices=(), label='Action type')
+    evidence_index = forms.TypedChoiceField(choices=(), coerce=int, label='Supporting analysis evidence')
+    rationale = forms.CharField(max_length=500, widget=forms.Textarea(attrs={'rows': 2}))
+    window_minutes = forms.IntegerField(required=False, min_value=5, max_value=60,
+        help_text='Only for Observe metric trend; leave empty for other actions.')
+
+    def __init__(self, *args, source, evidence, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.catalog = catalog_for(source)
+        self.fields['kind'].choices = [('', 'Select action')] + [(k, v['label']) for k, v in self.catalog.items()]
+        self.fields['evidence_index'].choices = [('', 'Select evidence')] + [
+            (str(i), text[:160]) for i, text in enumerate(evidence)
+            if isinstance(text, str) and text.strip() and len(text) <= 1000]
+
+    def clean(self):
+        data = super().clean()
+        kind, window = data.get('kind'), data.get('window_minutes')
+        if kind in self.catalog:
+            if self.catalog[kind]['window'] and window is None:
+                self.add_error('window_minutes', 'A metric observation window is required.')
+            elif not self.catalog[kind]['window'] and window is not None:
+                self.add_error('window_minutes', 'Leave empty for this action.')
+        return data
+
+
+class ActionFormSet(BaseFormSet):
+    def clean(self):
+        super().clean()
+        if any(self.errors):
+            return
+        selected = [f.cleaned_data for f in self.forms if f.cleaned_data]
+        if not selected:
+            raise forms.ValidationError('Select at least one structured action.')
+        if len({item['kind'] for item in selected}) != len(selected):
+            raise forms.ValidationError('Do not repeat the same action type.')
+
+    def selections(self):
+        return [{'kind': d['kind'], 'parameters': {'window_minutes': d['window_minutes']}
+            if d['window_minutes'] is not None else {}, 'rationale': d['rationale'],
+            'evidence_index': d['evidence_index']}
+            for f in self.forms if (d := f.cleaned_data)]
+
+
+StructuredActions = formset_factory(StructuredActionForm, formset=ActionFormSet,
+    extra=MAX_ACTIONS, max_num=MAX_ACTIONS, absolute_max=MAX_ACTIONS, validate_max=True)
 
 
 class TransitionForm(forms.Form):
@@ -57,16 +107,20 @@ def plan_create(request, job_id):
     if not eligible(job):
         return render(request, 'dashboard/plan_form.html', {'job': job,
             'unavailable': 'Run a fresh successful incident analysis with evidence first.'}, status=409)
-    form = PlanForm(request.POST if request.method == 'POST' else None)
-    if request.method == 'POST' and form.is_valid():
+    data = request.POST if request.method == 'POST' else None
+    form = PlanForm(data)
+    action_forms = StructuredActions(data, prefix='actions', form_kwargs={
+        'source': job.incident.source, 'evidence': job.result['evidence']})
+    if request.method == 'POST' and all((form.is_valid(), action_forms.is_valid())):
         try:
             plan = propose(request.user, job.pk, steps=form.cleaned_data['steps'],
-                rollback=form.cleaned_data['rollback'], verification=form.cleaned_data['verification'])
+                rollback=form.cleaned_data['rollback'], verification=form.cleaned_data['verification'],
+                actions=action_forms.selections())
         except WorkflowConflict as exc:
             form.add_error(None, str(exc))
         else:
             return redirect('dashboard:plan_detail', pk=plan.pk)
-    return render(request, 'dashboard/plan_form.html', {'form': form, 'job': job},
+    return render(request, 'dashboard/plan_form.html', {'form': form, 'job': job, 'action_forms': action_forms},
         status=400 if request.method == 'POST' else 200)
 
 
