@@ -222,3 +222,9 @@ OPSHUB_WORKFLOW_POLICY = os.getenv('OPSHUB_WORKFLOW_POLICY', '{}')
 OPSHUB_ISOLATED_CHECKS_ENABLED = os.getenv('OPSHUB_ISOLATED_CHECKS_ENABLED', '0') == '1'
 OPSHUB_RECOVERY_VERIFICATION_ENABLED = os.getenv('OPSHUB_RECOVERY_VERIFICATION_ENABLED', '0') == '1'
 OPSHUB_AGENTIC_FEEDBACK_ENABLED = os.getenv('OPSHUB_AGENTIC_FEEDBACK_ENABLED', '0') == '1'
+
+# Optional standard MCP evidence, only for controlled local AI Lab jobs.
+OPSHUB_DIAGNOSTIC_MCP_ENABLED = os.getenv('OPSHUB_DIAGNOSTIC_MCP_ENABLED', '0') == '1'
+if OPSHUB_DIAGNOSTIC_MCP_ENABLED and (
+        not OPSHUB_CONTROLLED_WORKFLOW_ENABLED or not OPSHUB_DJANGO_UI_ENABLED or os.getenv('OPSHUB_WORKSPACE_ID')):
+    raise RuntimeError('MCP diagnostic evidence requires the local controlled Django workflow.')

@@ -169,3 +169,67 @@ verify production TLS, network policies or provider RBAC. Internal AI client
 integration, remote transport/authentication, durable call audit, live
 Alertmanager, native Kubernetes collection and controlled mutations remain
 separate phases.
+
+
+## Phase 3 — internal diagnostic MCP client
+
+Install the optional SDK into the diagnostic worker's existing Python environment
+(`python -m pip install -r requirements-mcp.txt`). The web runtime does not need
+the SDK if it only queues jobs. For Compose, set OPSHUB_INSTALL_MCP=1 in .env.runtime and rebuild with
+`docker compose --env-file .env.runtime up -d --build`. This build argument
+installs the optional SDK in the shared image. In a split deployment, inject
+MCP credentials into the diagnostic worker only. The existing Compose env_file
+is shared by application services, so do not place privileged provider credentials
+there if per-process secret isolation is required. The default image behavior
+and Jenkins rollout are unchanged.
+
+Configure the independent MCP reader account and explicit incident ID allowlist
+from phase 1. In the private diagnostic worker environment set:
+```dotenv
+OPSHUB_DJANGO_UI_ENABLED=1
+OPSHUB_CONTROLLED_WORKFLOW_ENABLED=1
+OPSHUB_DIAGNOSTIC_MCP_ENABLED=1
+OPSHUB_MCP_ENABLED=1
+OPSHUB_MCP_INCIDENT_IDS=42,57
+OPSHUB_MCP_DB_DSN=host=127.0.0.1 dbname=opshub user=opshub_mcp_reader
+```
+Use a dedicated secret-managed DSN or `OPSHUB_MCP_PGPASSFILE` pointing to a
+protected PostgreSQL password file. Never use the Django database owner.
+Optional live settings are as in phase 2. Only the provider credentials bound
+to the selected incident are passed to the child. The SDK inherits its normal
+platform-specific safe default environment, not the entire Django environment.
+Keep the Python interpreter, repository and deployment configuration trusted.
+
+A new subprocess per incident-linked AI Lab job uses the official SDK to
+initialize, discover tools, and call a fixed sequence: get_incident, source
+freshness, stored resource observation, optional live observation, then
+get_incident again. The child allowlist contains only that incident, which must
+already be in the deployment allowlist. Source/resource/status/severity and
+occurrence count are compared before and after the calls. This is not an atomic
+snapshot across SQL and external providers, and occurrence count is not a
+cryptographic event identity. No general chat, REST diagnostic route, hosted
+runtime or remediation path is changed.
+
+The client projects returned values into bounded typed fields, discards arbitrary
+text and unknown fields, and gives MCP observations separately to the model
+after the legacy prompt's compaction. The original context builder, Laya,
+RAG and Ollama path remain in place: this is additive evidence integration,
+not a replacement of legacy collectors/provider calls. The original report
+and independently collected MCP observations are persisted together; the
+latter are not model-generated, and remain visible even if Ollama is offline.
+No extra inference call is introduced. Tool choices are deterministic,
+never LLM-controlled. No write tool is called or advertised to the model.
+
+MCP disabled by default. An out-of-scope incident is marked not_configured;
+protocol/config errors are unavailable, individual tool failures may be partial.
+A 30-second anyio cancellation budget and ten-second SDK read timeout limit
+normal calls; process shutdown can add latency. Legacy analysis proceeds when
+MCP is unavailable, with explicit missing evidence status. Do not infer health
+or recovery from an absent series, missing evidence or successful tool call.
+Local/hosted restrictions and existing controlled-workflow execution gates remain.
+
+CI tests mocked failure/projection/authorization paths and a real SDK stdio
+subprocess against disposable PostgreSQL. Real model response quality, live
+provider RBAC/network policies, concurrent workload and production timeouts
+still require acceptance tests. Remote transport/authentication and durable
+per-call audit are later phases.

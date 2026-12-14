@@ -163,12 +163,17 @@ class EvidenceContextTests(TestCase):
             "System Alert: Container grafana exited",
             resource_scope={"source": "docker", "resource": "grafana", "status": "exited"},
             observed_at=self.now,
-            allow_remediation=False,
+            allow_remediation=True,
+            mcp_evidence={"status": "ok", "observations": {"get_live_observation": {"provider": "docker", "data": {"running": True}}}, "missing": []},
         )
+        tools.assert_not_called()
+        self.assertFalse(result["agent_automation"]["agent_triggered"])
         self.assertEqual(result["engine_status"], "ok")
         self.assertIn("OOMKilled", route.call_args.args[0])
         self.assertIn("OOMKilled", retrieve.call_args.args[0])
         llm_packet = chat.call_args.args[3]
+        self.assertIn("STANDARD MCP OBSERVATIONS", llm_packet)
+        self.assertIn('"running": true', llm_packet)
         self.assertIn("OBSERVED INCIDENT CONTEXT", llm_packet)
         self.assertIn("OOMKilled", llm_packet)
         self.assertIn("exit code 137", llm_packet)
