@@ -6,6 +6,7 @@ import uuid
 from urllib.parse import urlparse
 
 import requests
+from django.conf import settings
 from django.utils import timezone
 from rest_framework import decorators, response, status, viewsets
 
@@ -86,6 +87,8 @@ class MCPToolViewSet(viewsets.ModelViewSet):
 
     @decorators.action(detail=True, methods=['post'])
     def run(self, request, pk=None):
+        if settings.OPSHUB_CONTROLLED_WORKFLOW_ENABLED:
+            return response.Response({'detail': 'Legacy execution disabled in controlled workflow mode.'}, status=403)
         tool = self.get_object()
         if tool.archived_at or tool.status != 'active':
             return response.Response({'detail': 'Only active tools can run.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -169,7 +172,7 @@ def mcp_ai_chat(request):
         )
     # Opening an Incident chat is diagnosis, not approval to execute a tool.
     # Incident-linked calls need an explicit remediation flag, even if auto mode is on.
-    allow_remediation = requested if incident is not None else (auto or requested)
+    allow_remediation = not settings.OPSHUB_CONTROLLED_WORKFLOW_ENABLED and (requested if incident is not None else (auto or requested))
     resource_scope = ({
         'source': incident.source,
         'resource': incident.resource,

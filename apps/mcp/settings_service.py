@@ -7,6 +7,7 @@ import uuid
 from urllib.parse import urlparse
 
 import requests
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import response
@@ -192,6 +193,9 @@ def save_settings(data, *, actor='system', validator=None, allow_reindex=True):
             errors[key] = str(exc)
     if errors:
         return response.Response({'detail': 'Invalid settings.', 'errors': errors}, status=400)
+    if settings.OPSHUB_CONTROLLED_WORKFLOW_ENABLED and cleaned.get('auto_remediate') == '1':
+        return response.Response({'detail': 'Automatic remediation is disabled in controlled workflow mode.',
+            'errors': {'auto_remediate': 'Only manual reviewed plans are permitted.'}}, status=409)
     if not cleaned:
         return response.Response({'status': 'success', 'saved': [], 'notes': []})
 

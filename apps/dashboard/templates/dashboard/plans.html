@@ -1,0 +1,8 @@
+{% extends 'dashboard/base.html' %}
+{% block title %}Remediation review | OpsHub{% endblock %}
+{% block content %}
+<div class="heading"><div><h1>Remediation review</h1><p class="muted">Human-controlled manual work only. No tool execution or automatic incident resolution.</p></div></div>
+<section class="panel"><div class="table-wrap"><table><thead><tr><th>Plan</th><th>Incident</th><th>Owner</th><th>State</th><th>Updated</th></tr></thead><tbody>
+{% for plan, state in rows %}<tr><td><a href="{% url 'dashboard:plan_detail' plan.pk %}">#{{ plan.pk }}</a></td><td>{{ plan.incident.title }}</td><td>{{ plan.owner.get_username }}</td><td>{{ state }}</td><td>{{ plan.updated_at|date:"Y-m-d H:i T" }}</td></tr>{% empty %}<tr><td colspan="5">No plans available.</td></tr>{% endfor %}
+</tbody></table></div><nav class="pagination">{% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Previous</a>{% endif %}<span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>{% if page.has_next %}<a href="?page={{ page.next_page_number }}">Next</a>{% endif %}</nav></section>
+{% endblock %}

@@ -12,6 +12,6 @@
 {% if job.result.evidence %}<section class="panel"><h2>Evidence</h2><ul>{% for item in job.result.evidence %}<li class="preline">{{ item }}</li>{% endfor %}</ul></section>{% endif %}
 {% if job.result.recommended_steps %}<section class="panel"><h2>Recommended steps (not executed)</h2><ol>{% for item in job.result.recommended_steps %}<li class="preline">{{ item }}</li>{% endfor %}</ol></section>{% endif %}
 {% if job.result.verification_steps %}<section class="panel"><h2>Verification steps</h2><ol>{% for item in job.result.verification_steps %}<li class="preline">{{ item }}</li>{% endfor %}</ol></section>{% endif %}
-<section class="panel"><h2>Action policy</h2><p>No remediation tool was authorized by this console.</p>{% if job.status == 'complete' %}<a class="primary" href="{% url 'dashboard:ai_follow_up' job.pk %}">Ask a follow-up</a>{% endif %}</section>
+<section class="panel"><h2>Action policy</h2><p>No remediation tool was authorized by this console.</p>{% if plan %}<p><a href="{% url 'dashboard:plan_detail' plan.pk %}">View manual remediation plan</a></p>{% elif can_propose %}<p><a href="{% url 'dashboard:plan_create' job.pk %}">Propose a manual remediation plan</a></p>{% endif %}{% if job.status == 'complete' %}<a class="primary" href="{% url 'dashboard:ai_follow_up' job.pk %}">Ask a follow-up</a>{% endif %}</section>
 {% endif %}
 {% endblock %}

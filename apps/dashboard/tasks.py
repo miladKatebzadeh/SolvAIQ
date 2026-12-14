@@ -138,3 +138,9 @@ def run_diagnostic(job_id, token):
     else:
         _finish(owned.filter(lease_expires_at__gt=timezone.now()),
                 status=DiagnosticJob.Status.COMPLETE, result=report)
+
+
+@shared_task(name='opshub.workflow.expire', ignore_result=True, soft_time_limit=20, time_limit=25)
+def expire_workflow_plans():
+    from .workflow import expire_due
+    return expire_due()

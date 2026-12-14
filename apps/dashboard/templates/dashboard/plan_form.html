@@ -1,0 +1,10 @@
+{% extends 'dashboard/base.html' %}
+{% block title %}Propose manual plan | OpsHub{% endblock %}
+{% block content %}
+<a href="{% url 'dashboard:diagnostic_detail' job.pk %}">← Analysis #{{ job.pk }}</a>
+<section class="panel"><h1>Propose manual remediation</h1><p>Target: {{ job.incident.source }} / {{ job.incident.resource }}</p>
+{% if unavailable %}<p role="alert">{{ unavailable }}</p>{% else %}
+<h2>AI suggestions — untrusted, review before use</h2><ul>{% for step in job.result.recommended_steps %}<li>{{ step }}</li>{% endfor %}</ul>
+<form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit" class="primary">Submit for independent review</button></form>{% endif %}
+</section>
+{% endblock %}

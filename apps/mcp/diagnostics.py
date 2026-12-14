@@ -8,6 +8,7 @@ from contextlib import contextmanager
 
 import requests
 
+from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
 from django.utils.text import slugify
@@ -812,6 +813,9 @@ def maybe_execute(reply_text: str, decisions: dict, allowed_target=None) -> dict
         'checked': None,
         'proof': 'not rechecked',
     }
+    if settings.OPSHUB_CONTROLLED_WORKFLOW_ENABLED:
+        meta['error'] = 'Legacy execution disabled in controlled workflow mode.'
+        return meta
     try:
         parsed = json.loads(reply_text)
     except (TypeError, json.JSONDecodeError):
@@ -880,6 +884,8 @@ def _confirm_recovery(agent, decisions):
 
 
 def diagnose(user_message: str, allow_remediation: bool = False, resource_scope=None, routing_message=None, observed_at=None) -> dict:
+    if settings.OPSHUB_CONTROLLED_WORKFLOW_ENABLED:
+        allow_remediation = False
     user_message = (user_message or '').strip()
     if not user_message:
         return {'reply': '', 'engine_status': 'error', 'agent_automation': {'agent_triggered': False}, 'detail': 'empty'}

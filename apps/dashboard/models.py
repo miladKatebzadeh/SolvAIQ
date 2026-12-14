@@ -36,3 +36,56 @@ class DiagnosticJob(models.Model):
             models.Index(fields=['status', 'dispatch_after'], name='dashboard_diag_dispatch_idx'),
             models.Index(fields=['status', 'lease_expires_at'], name='dashboard_diag_lease_idx'),
         ]
+
+
+class RemediationPlan(models.Model):
+    class State(models.TextChoices):
+        PROPOSED = 'proposed', 'Awaiting review'
+        APPROVED = 'approved', 'Approved for manual work'
+        REJECTED = 'rejected', 'Rejected'
+        EXPIRED = 'expired', 'Expired'
+        CANCELLED = 'cancelled', 'Cancelled'
+        INVALIDATED = 'invalidated', 'Invalidated by changed evidence'
+        MANUAL = 'manual', 'Manual work in progress'
+        VERIFY = 'verify', 'Awaiting independent verification'
+        PASSED = 'verification_passed', 'Human verification passed'
+        FAILED = 'verification_failed', 'Human verification failed'
+
+    job = models.OneToOneField(DiagnosticJob, on_delete=models.PROTECT, related_name='remediation_plan')
+    incident = models.ForeignKey('incidents.Incident', on_delete=models.PROTECT)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='remediation_plans')
+    state = models.CharField(max_length=24, choices=State.choices, default=State.PROPOSED)
+    scope = models.JSONField()
+    report_snapshot = models.JSONField()
+    steps = models.TextField()
+    rollback = models.TextField()
+    verification = models.TextField()
+    digest = models.CharField(max_length=64)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at', '-pk']
+        indexes = [models.Index(fields=['state', 'expires_at'], name='dashboard_plan_expiry_idx')]
+        permissions = [
+            ('review_remediationplan', 'Can approve or reject remediation plans'),
+            ('verify_remediationplan', 'Can independently verify manual remediation'),
+        ]
+        constraints = [models.UniqueConstraint(fields=['incident'],
+            condition=models.Q(state__in=['proposed', 'approved', 'manual', 'verify']),
+            name='dashboard_one_active_plan_per_incident')]
+
+
+class PlanEvent(models.Model):
+    plan = models.ForeignKey(RemediationPlan, on_delete=models.PROTECT, related_name='events')
+    actor = models.CharField(max_length=160)
+    actor_id_snapshot = models.CharField(max_length=64, blank=True)
+    from_state = models.CharField(max_length=24, blank=True)
+    to_state = models.CharField(max_length=24)
+    note = models.TextField(blank=True)
+    digest = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at', 'pk']

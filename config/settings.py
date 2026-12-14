@@ -58,6 +58,7 @@ TEMPLATES = [{
             'django.template.context_processors.request',
             'django.contrib.auth.context_processors.auth',
             'django.contrib.messages.context_processors.messages',
+            'apps.dashboard.context_processors.workflow',
         ]
     },
 }]
@@ -197,3 +198,16 @@ if OPSHUB_PDF_ASYNC:
 # Optional JSON-only presentation cache, not a session or authorization cache.
 OPSHUB_TELEMETRY_CACHE_URL = os.getenv('OPSHUB_TELEMETRY_CACHE_URL', '').strip()
 OPSHUB_TELEMETRY_CACHE_TTL = 5
+
+
+# Manual, human-reviewed workflow. Enabling it blocks legacy tool execution.
+OPSHUB_CONTROLLED_WORKFLOW_ENABLED = os.getenv('OPSHUB_CONTROLLED_WORKFLOW_ENABLED', '0') == '1'
+if OPSHUB_CONTROLLED_WORKFLOW_ENABLED and os.getenv('OPSHUB_WORKSPACE_ID'):
+    raise RuntimeError('Controlled workflow is currently restricted to local runtimes.')
+
+if OPSHUB_CONTROLLED_WORKFLOW_ENABLED and OPSHUB_DIAGNOSTIC_BACKEND == 'celery':
+    CELERY_TASK_ROUTES['opshub.workflow.expire'] = {'queue': 'opshub.maintenance'}
+    CELERY_BEAT_SCHEDULE['expire-workflow-plans'] = {
+        'task': 'opshub.workflow.expire', 'schedule': 60.0,
+        'options': {'queue': 'opshub.maintenance', 'expires': 50},
+    }
