@@ -21,6 +21,15 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     env:
       OPSHUB_DISABLE_LAYA: '1'
       OPSHUB_DISABLE_COLLECTOR: '1'
@@ -53,9 +62,13 @@ jobs:
         run: |
           psql -h 127.0.0.1 -U opshub -d opshub_mcp_ci -v ON_ERROR_STOP=1 -c "CREATE ROLE opshub_mcp_reader LOGIN PASSWORD 'ci-only-reader-password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
           psql -h 127.0.0.1 -U opshub -d opshub_mcp_ci -v ON_ERROR_STOP=1 -f deployments/mcp/grant_reader.sql
+          psql -h 127.0.0.1 -U opshub -d opshub_mcp_ci -v ON_ERROR_STOP=1 -c "CREATE ROLE opshub_mcp_audit_writer LOGIN PASSWORD 'ci-only-audit-password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
+          psql -h 127.0.0.1 -U opshub -d opshub_mcp_ci -v ON_ERROR_STOP=1 -f deployments/mcp/grant_audit_writer.sql
       - name: Validate configuration and real MCP stdio protocol
         env:
           OPSHUB_MCP_TEST: '1'
           OPSHUB_MCP_TEST_ADMIN_DSN: host=127.0.0.1 dbname=opshub_mcp_ci user=opshub password=ci-only-admin-password
           OPSHUB_MCP_DB_DSN: host=127.0.0.1 dbname=opshub_mcp_ci user=opshub_mcp_reader password=ci-only-reader-password
-        run: python -m unittest -v opshub_mcp.test_server opshub_mcp.test_live opshub_mcp.test_http opshub_mcp.test_protocol
+          OPSHUB_MCP_TEST_AUDIT_DSN: host=127.0.0.1 dbname=opshub_mcp_ci user=opshub_mcp_audit_writer password=ci-only-audit-password
+          OPSHUB_MCP_TEST_QUOTA_REDIS: redis://127.0.0.1:6379/15
+        run: python -m unittest -v opshub_mcp.test_server opshub_mcp.test_live opshub_mcp.test_http opshub_mcp.test_governance opshub_mcp.test_governance_integration opshub_mcp.test_protocol

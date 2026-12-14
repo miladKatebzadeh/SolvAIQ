@@ -1,6 +1,7 @@
 """Private, stateless Streamable HTTP behind a trusted TLS reverse proxy."""
 import logging
 import sys
+import uuid
 from urllib.parse import urlsplit
 
 import anyio
@@ -16,6 +17,26 @@ from .server import create_server
 from .http_auth import HTTPConfig, JWTVerifier, ScopeResolver, RateBudget, READ
 
 logger = logging.getLogger(__name__)
+
+
+class RequestCorrelation:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] != 'http':
+            return await self.app(scope, receive, send)
+        from .governance import REQUEST_ID
+        request_id = str(uuid.uuid4())
+        marker = REQUEST_ID.set(request_id)
+        async def correlated_send(message):
+            if message['type'] == 'http.response.start':
+                message['headers'] = [*message.get('headers', []), (b'x-request-id', request_id.encode('ascii'))]
+            await send(message)
+        try:
+            return await self.app(scope, receive, correlated_send)
+        finally:
+            REQUEST_ID.reset(marker)
 
 
 class RequestGate:
@@ -81,11 +102,13 @@ class RequestGate:
             self.concurrent.release()
 
 
-def create_http_app(database, live_config, config):
+def create_http_app(database, live_config, config, governance_config=None):
     resolver = ScopeResolver(config, database, live_config)
+    from .governance import Governance
+    governance = Governance(governance_config, config, resolver) if governance_config is not None else None
     parsed = urlsplit(config.resource)
     origin = 'https://' + parsed.netloc
-    server = create_server(None, None, resolver=resolver,
+    server = create_server(None, None, resolver=resolver, governance=governance,
         enable_live=bool(live_config.bindings),
         token_verifier=JWTVerifier(config), auth=AuthSettings(
             issuer_url=config.issuer, resource_server_url=config.resource,
@@ -96,7 +119,8 @@ def create_http_app(database, live_config, config):
     app = server.streamable_http_app()
     # Prevent automatic slash redirects from advertising the proxy's cleartext URL.
     app.router.redirect_slashes = False
-    return RequestGate(app, config.resource)
+    gate = RequestGate(app, config.resource)
+    return RequestCorrelation(gate) if governance_config is not None else gate
 
 
 def main():
@@ -107,7 +131,9 @@ def main():
         live_config = LiveConfig.from_env(database.incident_ids)
         with Store(database).cursor() as cursor:
             cursor.execute('SELECT id FROM public.incidents_incident LIMIT 0')
-        app = create_http_app(database, live_config, config)
+        from .governance import GovernanceConfig
+        governance = GovernanceConfig.from_env(config, database)
+        app = create_http_app(database, live_config, config, governance)
     except (ValueError, RuntimeError) as exc:
         print(str(exc), file=sys.stderr)
         return 1

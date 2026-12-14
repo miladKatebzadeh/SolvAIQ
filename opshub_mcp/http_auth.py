@@ -138,7 +138,7 @@ class ScopeResolver:
         self.config, self.database, self.live_config = config, database, live_config
         self.budgets = {name: RateBudget(10, 30) for name in config.clients}
 
-    def __call__(self, *, live=False):
+    def __call__(self, *, live=False, local_limit=True):
         token = get_access_token()
         if (token is None or token.client_id not in self.config.clients or READ not in token.scopes
             or token.expires_at is None or token.expires_at <= time.time()
@@ -147,7 +147,7 @@ class ScopeResolver:
         policy = self.config.clients[token.client_id]
         if live and (not policy.allow_live or LIVE not in token.scopes):
             raise StoreError('Live observation is not permitted for this client.')
-        if not self.budgets[token.client_id].take():
+        if local_limit and not self.budgets[token.client_id].take():
             raise StoreError('Client tool rate limit exceeded.')
         store = Store(replace(self.database, incident_ids=policy.incident_ids))
         if not live:
