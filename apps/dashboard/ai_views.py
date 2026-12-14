@@ -1,4 +1,5 @@
 from django import forms
+from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
@@ -54,4 +55,4 @@ def ai_lab(request, incident_id=None, parent_id=None):
 def diagnostic_detail(request, pk):
     _allowed(request)
     job = get_object_or_404(DiagnosticJob.objects.select_related('incident'), pk=pk, owner=request.user)
-    return render(request, 'dashboard/diagnostic_detail.html', {'job': job})
+    return render(request, 'dashboard/diagnostic_detail.html', {'job': job, 'diagnostic_backend': settings.OPSHUB_DIAGNOSTIC_BACKEND})

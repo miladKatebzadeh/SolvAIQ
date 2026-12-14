@@ -18,6 +18,8 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         if not settings.OPSHUB_DJANGO_UI_ENABLED or os.getenv('OPSHUB_WORKSPACE_ID'):
             raise CommandError('The local Django UI is not enabled for this runtime.')
+        if settings.OPSHUB_DIAGNOSTIC_BACKEND != 'local':
+            raise CommandError('Celery mode is enabled. Start Celery workers and beat instead.')
         warmup_laya()
         try:
             while True:

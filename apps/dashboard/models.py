@@ -19,10 +19,20 @@ class DiagnosticJob(models.Model):
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
 
+    # Dispatch reservation and execution lease for the Celery backend.
+    attempts = models.PositiveSmallIntegerField(default=0)
+    dispatch_after = models.DateTimeField(null=True, blank=True)
+    dispatch_token = models.UUIDField(null=True, blank=True, editable=False)
+    lease_expires_at = models.DateTimeField(null=True, blank=True)
+
     class Meta:
         ordering = ['-created_at', '-pk']
         constraints = [
             models.UniqueConstraint(fields=['owner'], condition=models.Q(status__in=['queued', 'running']),
                 name='dashboard_one_active_diagnostic_per_user'),
         ]
-        indexes = [models.Index(fields=['status', 'created_at'], name='dashboard_diag_queue_idx')]
+        indexes = [
+            models.Index(fields=['status', 'created_at'], name='dashboard_diag_queue_idx'),
+            models.Index(fields=['status', 'dispatch_after'], name='dashboard_diag_dispatch_idx'),
+            models.Index(fields=['status', 'lease_expires_at'], name='dashboard_diag_lease_idx'),
+        ]
