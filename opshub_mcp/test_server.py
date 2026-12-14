@@ -1,6 +1,6 @@
 import os
 import unittest
-from unittest.mock import patch, Mock
+from unittest.mock import patch, MagicMock
 
 from .config import Config
 from .store import Store, StoreError
@@ -41,7 +41,7 @@ class ConfigTests(unittest.TestCase):
 
 class DatabaseGuardTests(unittest.TestCase):
     def test_rejects_elevated_database_role(self):
-        conn = Mock()
+        conn = MagicMock()
         cursor = conn.cursor.return_value.__enter__.return_value
         cursor.fetchone.return_value = {'rolsuper': True}
         with patch('opshub_mcp.store.psycopg2.connect', return_value=conn):
