@@ -200,6 +200,16 @@ def save_settings(data, *, actor='system', validator=None, allow_reindex=True):
         if errors:
             return response.Response({'detail': 'Invalid settings.', 'errors': errors}, status=400)
 
+    # Switching vector stores/models while old workers write revisions is unsafe.
+    from apps.knowledge.index_queue import enabled as async_index_enabled
+    from apps.knowledge.models import KnowledgeDocument
+    vector_keys = {'embedding_engine', 'chroma_host', 'chroma_port'}
+    changed_vectors = {key for key in vector_keys.intersection(cleaned)
+        if cleaned[key] != get_setting(key, _defaults()[key])}
+    if changed_vectors and (async_index_enabled() or KnowledgeDocument.objects.filter(index_revision__isnull=False).exists()):
+        return response.Response({'detail': 'Vector configuration changes require an offline migration.',
+            'errors': {key: 'Stop indexing and perform a planned vector migration.' for key in changed_vectors}}, status=409)
+
     reindex = False
     if 'embedding_engine' in cleaned:
         current = get_setting('embedding_engine', _defaults()['embedding_engine'])

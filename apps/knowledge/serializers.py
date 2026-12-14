@@ -9,8 +9,10 @@ class KnowledgeDocumentSerializer(serializers.ModelSerializer):
         model = KnowledgeDocument
         fields = [
             'id', 'collection', 'external_id', 'title', 'content', 'metadata',
-            'archived_at', 'created_at', 'updated_at', 'source',
+            'archived_at', 'created_at', 'updated_at', 'source', 'index_status', 'index_chunks',
         ]
+
+        read_only_fields = ('index_status', 'index_chunks')
 
     def get_source(self, obj):
         if isinstance(obj.metadata, dict):

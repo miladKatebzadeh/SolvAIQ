@@ -38,8 +38,8 @@ jobs:
           DB_NAME: /tmp/revive-ci.sqlite3
         run: |
           python manage.py check
-          python manage.py makemigrations dashboard --check --dry-run
-          python manage.py test apps.mcp.tests_incident_chat apps.mcp.tests_source_evidence apps.mcp.tests_incident_context apps.mcp.tests_diagnostic_reporting apps.mcp.tests_trace_presentation apps.dashboard apps.incidents.test_api apps.knowledge.tests --noinput
+          python manage.py makemigrations dashboard knowledge collector --check --dry-run
+          python manage.py test apps.mcp.tests_incident_chat apps.mcp.tests_source_evidence apps.mcp.tests_incident_context apps.mcp.tests_diagnostic_reporting apps.mcp.tests_trace_presentation apps.dashboard apps.incidents.test_api apps.knowledge.tests apps.knowledge.test_index_queue apps.collector.test_celery_cycle --noinput
 
   celery-redis:
     runs-on: ubuntu-latest
@@ -68,3 +68,40 @@ jobs:
           OPSHUB_DIAGNOSTIC_BACKEND: celery
           CELERY_BROKER_URL: redis://127.0.0.1:6379/15
         run: python manage.py test apps.dashboard.test_celery_transport --noinput
+
+
+  postgres-collector-lock:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: opshub
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: opshub_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U opshub -d opshub_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install PostgreSQL test dependencies
+        run: python -m pip install "Django>=5.1,<6.0" "djangorestframework>=3.15" "django-cors-headers>=4.4" "requests>=2.32" "PyYAML>=6.0" "python-dotenv>=1.0" "whitenoise>=6.8,<7" "cryptography>=43,<50" "celery[redis]>=5.5,<6" psycopg2-binary
+      - name: PostgreSQL advisory lock and index queue regression
+        env:
+          OPSHUB_TEST_POSTGRES: '1'
+          OPSHUB_DISABLE_LAYA: '1'
+          OPSHUB_DISABLE_COLLECTOR: '1'
+          DB_ENGINE: django.db.backends.postgresql
+          DB_HOST: 127.0.0.1
+          DB_PORT: '5432'
+          DB_NAME: opshub_ci
+          DB_USER: opshub
+          DB_PASSWORD: ci-only-password
+        run: python manage.py test apps.collector.test_postgres_lock apps.knowledge.test_index_queue --noinput

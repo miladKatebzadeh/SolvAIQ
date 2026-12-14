@@ -83,3 +83,80 @@ failover. Run only with an isolated test Redis database:
 ```sh
 OPSHUB_TEST_REDIS=1 CELERY_BROKER_URL=redis://127.0.0.1:6379/15 python manage.py test apps.dashboard.test_celery_transport --noinput
 ```
+
+
+## Phase 2: optional scheduled telemetry and background vector indexing
+
+The previous section describes the original diagnostic-only topology. Two new
+independent switches default to local mode. Configure Chroma and its embedding
+model **before** enabling background indexing. Stop the standalone collector,
+drain previous workers, install this release, migrate, then restart all
+processes with matching environment:
+
+```dotenv
+OPSHUB_DIAGNOSTIC_BACKEND=celery
+OPSHUB_KNOWLEDGE_BACKEND=celery
+OPSHUB_COLLECTOR_BACKEND=celery
+OPSHUB_DISABLE_COLLECTOR=1
+CELERY_BROKER_URL=redis://127.0.0.1:6379/0
+```
+
+Retain the diagnostic and maintenance workers and one Beat from the original
+instructions. Do **not** run collect_telemetry in collector Celery mode. Add:
+
+```sh
+celery -A config worker -Q opshub.knowledge -n knowledge@%h --pool=prefork --concurrency=1 --loglevel=INFO
+celery -A config worker -Q opshub.collector -n collector@%h --pool=prefork --concurrency=1 --loglevel=INFO
+```
+
+Both modes are limited to local installations, not the hosted workspace data
+plane. Use PostgreSQL with direct connections or session pooling (not PgBouncer
+transaction pooling), a private Redis broker, and supervised Linux prefork
+workers. The explicit collector mode is independent of OPSHUB_DISABLE_COLLECTOR
+(which disables the legacy runserver thread).
+
+### Collection
+Beat submits an expiring cycle every five seconds. The collector checks the
+persisted next-due timestamp and current configured scrape interval. A PostgreSQL
+session advisory lock prevents concurrent cycles in the same database. A killed
+process releases its lock; a later cycle can replace the running marker.
+Docker/Jenkins/Prometheus/Alertmanager collection and incident synchronization
+reuse existing source-specific code. The scheduled task never invokes the legacy
+monitor_incident_daemon hook, including when auto_remediate is on. This changes
+automatic diagnosis/remediation behavior deliberately. Existing source heartbeats
+remain the measure of actual source freshness; a cycle returning does not imply
+all integrations are healthy. A 300-second hard limit can interrupt very large
+cycles; split by source or tune after measurement if necessary.
+
+### Knowledge
+Document content and new index revision/queued state commit atomically. Beat
+dispatches pending work via the maintenance queue; Redis messages contain only
+document ID and reservation token. SQL status is authoritative. Attempts are
+bounded to three, with 30/60-second backoff, 150/180-second soft/hard limits and
+210-second execution leases. SQL retrieval remains available during indexing.
+New vector IDs include the revision; only matching ready revisions of active
+documents/collections are returned. Old and archived vectors are excluded from
+retrieval, not immediately physically deleted. Plan offline retention and
+garbage collection before large deployments; stale vectors can consume storage
+and candidate slots. No destructive rebuild is allowed once versioned indexing
+is enabled/used. Vector destination/model changes are blocked via the settings
+service; perform a coordinated offline migration if required.
+
+Existing unversioned runbooks can be explicitly queued:
+```sh
+python manage.py queue_knowledge_index --all
+python manage.py queue_knowledge_index --failed
+python manage.py queue_knowledge_index --document-id 42
+```
+Document parsing (including PDF extraction) still occurs synchronously before SQL
+persistence. No temporary upload storage, PDF processing queue, Redis cache or
+Flower UI is included. REST creation continues returning indexed=false while
+queued, with additive index_status/index_chunks fields. No full production
+deployment or hosted integration is changed. On rollback, stop Beat and drain
+both new queues before selecting local mode; revision-aware local writes continue
+to fence stale vectors, but previously queued rows must be drained/requeued
+before rollback. Do not downgrade the schema/code while versioned vectors exist.
+
+CI exercises the queue with mocked Chroma, real Redis transport, and a real
+PostgreSQL cross-session lock. End-to-end checks against real infrastructure,
+Chroma embedding models, concurrent load and worker termination remain necessary.

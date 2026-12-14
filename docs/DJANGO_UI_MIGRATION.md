@@ -61,3 +61,5 @@ Set the JSON string as `OPSHUB_UI_ALLOWED_ENDPOINTS`. Replace examples with your
 ## Optional Celery/Redis diagnostic backend
 
 See [Celery and Redis deployment](CELERY_REDIS.md) for the new durable dispatcher, execution leases, bounded retries, Redis configuration and rollout. Existing local worker mode remains the default. Collector and indexing migration are separate changes.
+
+Celery phase 2 adds optional revision-fenced background knowledge indexing and PostgreSQL-locked scheduled telemetry collection; see the updated [Celery and Redis deployment](CELERY_REDIS.md). PDF parsing remains synchronous.

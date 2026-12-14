@@ -105,6 +105,7 @@ def index_document(
     source="Manual Ingestion",
     metadata=None,
     collection_id=None,
+    revision=None,
 ):
     """Index Markdown chunks with searchable runbook metadata."""
     try:
@@ -115,7 +116,8 @@ def index_document(
 
     document_metadata = {**front_matter, **(metadata or {})}
     chunks = chunk_text(body)
-    delete_document_vectors(collection, document_id)
+    if revision is None:
+        delete_document_vectors(collection, document_id)
     if not chunks:
         return 0
 
@@ -165,7 +167,11 @@ def index_document(
         ]
         if headings:
             metadata_item["heading_path"] = " / ".join(headings[-4:])
-        ids.append(f"{document_id}:{index}")
+        if revision is not None:
+            metadata_item['index_revision'] = str(revision)
+            ids.append(f"{document_id}:{revision}:{index}")
+        else:
+            ids.append(f"{document_id}:{index}")
         metadatas.append(metadata_item)
 
     collection.upsert(ids=ids, documents=documents, metadatas=metadatas)
@@ -181,6 +187,11 @@ def reset_chroma_cache():
 
 def rebuild_knowledge_index():
     """Drop the vector collection and index the documents stored in Postgres again."""
+    from apps.knowledge.index_queue import enabled
+    from apps.knowledge.models import KnowledgeDocument
+    if enabled() or KnowledgeDocument.objects.filter(index_revision__isnull=False).exists():
+        logger.error('Destructive rebuild is disabled for versioned indexing; use queue_knowledge_index.')
+        return {'reindexed': False, 'count': 0}
     reset_chroma_cache()
     host = os.getenv('CHROMA_HOST', 'localhost')
     port = int(os.getenv('CHROMA_PORT', '8001') or 8001)

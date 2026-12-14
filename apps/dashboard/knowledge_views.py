@@ -89,7 +89,9 @@ def document_create(request):
             _error(form, exc)
         else:
             messages.success(request, 'Existing runbook updated.' if updated else 'Runbook saved.')
-            if not count:
+            if document.index_status == 'queued':
+                messages.info(request, 'Saved in SQL; background vector indexing queued.')
+            elif not count:
                 messages.warning(request, 'Saved in SQL; vector indexing was not confirmed.')
             return redirect('dashboard:document_detail', pk=document.pk)
     return render(request, 'dashboard/document_form.html', {'form': form, 'heading': 'Ingest runbook'},
@@ -114,7 +116,9 @@ def document_edit(request, pk):
             _error(form, exc)
         else:
             messages.success(request, 'Runbook updated.')
-            if not count:
+            if document.index_status == 'queued':
+                messages.info(request, 'Saved in SQL; background vector indexing queued.')
+            elif not count:
                 messages.warning(request, 'Saved in SQL; vector indexing was not confirmed.')
             return redirect('dashboard:document_detail', pk=document.pk)
     return render(request, 'dashboard/document_form.html', {'form': form, 'heading': 'Edit runbook', 'document': document},

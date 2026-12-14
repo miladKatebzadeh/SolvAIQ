@@ -55,3 +55,13 @@ class SourceHeartbeat(models.Model):
 class JenkinsCursor(models.Model):
     job_name = models.CharField(max_length=255, primary_key=True)
     last_completed = models.IntegerField()
+
+
+class CollectorCycle(models.Model):
+    """State for one scheduled read-only collection cycle per installation."""
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    last_started = models.DateTimeField(null=True, blank=True)
+    last_finished = models.DateTimeField(null=True, blank=True)
+    next_due = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=16, default='idle')
+    failed_steps = models.JSONField(default=list, blank=True)

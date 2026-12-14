@@ -4,6 +4,7 @@ import sys
 import threading
 
 from django.apps import AppConfig
+from django.conf import settings
 
 logger = logging.getLogger(__name__)
 
@@ -13,6 +14,8 @@ class CollectorConfig(AppConfig):
     name = 'apps.collector'
 
     def ready(self):
+        if settings.OPSHUB_COLLECTOR_BACKEND != 'local':
+            return
         if os.environ.get('RUN_MAIN') != 'true':
             return
         if os.environ.get('OPSHUB_DISABLE_COLLECTOR') == '1':
