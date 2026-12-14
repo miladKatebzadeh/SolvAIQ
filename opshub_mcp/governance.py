@@ -25,8 +25,10 @@ from .store import StoreError
 
 logger = logging.getLogger(__name__)
 TOOLS = frozenset(('list_incidents', 'get_incident', 'get_source_freshness',
-    'get_resource_observation', 'get_live_observation'))
+    'get_resource_observation', 'get_live_observation', 'get_remediation_status'))
 LIVE_TOOL = 'get_live_observation'
+WORKFLOW_TOOL = 'get_remediation_status'
+WORKFLOW_SCOPE = 'opshub:workflow'
 REQUEST_ID = ContextVar('mcp_request_id', default=None)
 # Atomic first-request anchored 60s window. Denials do not extend TTL.
 QUOTA_SCRIPT = """
@@ -50,6 +52,7 @@ class GovernanceConfig:
     redis_url: str = field(repr=False)
     namespace: str
     policies: dict
+    workflow_enabled: bool = False
 
     @classmethod
     def from_env(cls, http, database):
@@ -73,6 +76,7 @@ class GovernanceConfig:
             policies = json.loads(raw, object_pairs_hook=unique_object)
             if not isinstance(policies, dict) or set(policies) != set(http.clients):
                 raise ValueError
+            workflow_enabled = os.getenv('OPSHUB_MCP_WORKFLOW_ENABLED') == '1'
             result = {}
             for client, row in policies.items():
                 if not isinstance(row, dict) or set(row) != {'tools', 'per_minute'}:
@@ -80,10 +84,11 @@ class GovernanceConfig:
                 names, rate = row['tools'], row['per_minute']
                 if (not isinstance(names, list) or any(not isinstance(n, str) or n not in TOOLS for n in names)
                     or len(names) != len(set(names)) or type(rate) is not int or not 1 <= rate <= 120
-                    or (LIVE_TOOL in names and not http.clients[client].allow_live)):
+                    or (LIVE_TOOL in names and not http.clients[client].allow_live)
+                    or (WORKFLOW_TOOL in names and not workflow_enabled)):
                     raise ValueError
                 result[client] = ToolPolicy(frozenset(names), rate)
-            return cls(dsn, url, namespace, result)
+            return cls(dsn, url, namespace, result, workflow_enabled)
         except (ValueError, KeyError, TypeError, RecursionError, psycopg2.Error):
             raise ValueError('Invalid MCP governance configuration.') from None
 
@@ -150,6 +155,8 @@ class Governance:
             reason = 'incident_scope'
         elif tool == LIVE_TOOL and (LIVE not in token.scopes or not client_policy.allow_live):
             reason = 'live_scope'
+        elif tool == WORKFLOW_TOOL and (not self.config.workflow_enabled or WORKFLOW_SCOPE not in token.scopes):
+            reason = 'workflow_scope'
         if reason:
             event('denied', reason)
             raise StoreError('MCP tool access denied.')

@@ -375,3 +375,50 @@ SDK HTTP auth context and audit correlation, real Redis quota and dedicated
 PostgreSQL role grants. No live IdP, production Redis/TLS, load test,
 central dynamic policy management, stdio audit, external immutable audit
 sink or controlled remediation is included.
+
+
+## Phase 6 — controlled workflow status bridge (read-only)
+
+This increment connects the governed HTTP MCP server to the existing Django
+8.3 workflow ledger, including isolated check status and recorded recovery
+verification. It deliberately does not add an executor or let a remote MCP
+client create, approve, start, cancel, report or verify a plan. All decisions
+remain in the Django workflow, under its existing human approval, risk policy,
+digest and permission checks. No automated change, command, restart or build
+retry is exposed. This is not completion of automatic remediation.
+
+After all Django migrations, run as the trusted PostgreSQL database owner:
+```sh
+psql -d opshub -v ON_ERROR_STOP=1 -f deployments/mcp/grant_workflow_reader.sql
+```
+The optional security-barrier view exposes bounded status/timestamp columns
+only. It does not expose plan text, evidence, action parameters, identities
+of reviewers, policy contents, digests or recovery samples. Do not grant
+the MCP reader underlying workflow table access. As with the existing reader,
+the application incident allowlist is not database row-level security; the
+reader credential itself can read the projection across incidents.
+
+Enable only in the dedicated authenticated HTTP server:
+```dotenv
+OPSHUB_MCP_GOVERNANCE_ENABLED=1
+OPSHUB_MCP_WORKFLOW_ENABLED=1
+```
+Add get_remediation_status explicitly to the intended client's
+OPSHUB_MCP_TOOL_POLICIES and configure the issuer to grant the additional
+opshub:workflow scope (in addition to opshub:read). Existing incident scope,
+quota and audit rules still apply. Startup checks the projection's existence
+and reader grant. No new tool is registered in stdio or the internal AI Lab
+client. The optional tool takes only incident_id, returns the latest recorded
+plan (or null) and always returns execution_authorized=false. Expired or
+scope-invalid proposed/approved plans are labeled accordingly without writing
+back. Other recorded states are historical facts; even a stored recovered
+status is not a fresh recovery verdict, and a matching scope is not an approval.
+The real Django workflow remains authoritative and performs additional
+checks (including current policy and permissions).
+
+CI uses the actual SDK HTTP handler, scoped JWTs, real PostgreSQL projection,
+Redis quota and insert-only audit role. It also runs the Celery broker smoke
+test against PostgreSQL rather than SQLite shared-memory tables to avoid the
+observed concurrent read/write lock failure. Production provider/IdP testing,
+a dedicated mutation executor with enforced approval and recovery gates,
+and public deployment remain out of scope.

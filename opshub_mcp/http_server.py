@@ -110,6 +110,7 @@ def create_http_app(database, live_config, config, governance_config=None):
     origin = 'https://' + parsed.netloc
     server = create_server(None, None, resolver=resolver, governance=governance,
         enable_live=bool(live_config.bindings),
+        enable_workflow=bool(governance_config and governance_config.workflow_enabled),
         token_verifier=JWTVerifier(config), auth=AuthSettings(
             issuer_url=config.issuer, resource_server_url=config.resource,
             validate_token_resource=True, required_scopes=[READ]),
@@ -133,6 +134,12 @@ def main():
             cursor.execute('SELECT id FROM public.incidents_incident LIMIT 0')
         from .governance import GovernanceConfig
         governance = GovernanceConfig.from_env(config, database)
+        import os
+        if os.getenv('OPSHUB_MCP_WORKFLOW_ENABLED') == '1' and governance is None:
+            raise ValueError('Workflow status requires MCP governance.')
+        if governance and governance.workflow_enabled:
+            with Store(database).cursor() as cursor:
+                cursor.execute('SELECT plan_id FROM public.opshub_mcp_workflow_status LIMIT 0')
         app = create_http_app(database, live_config, config, governance)
     except (ValueError, RuntimeError) as exc:
         print(str(exc), file=sys.stderr)

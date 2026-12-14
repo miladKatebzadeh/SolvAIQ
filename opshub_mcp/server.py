@@ -14,7 +14,7 @@ READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False,
     idempotentHint=True, openWorldHint=False)
 
 
-def create_server(store: Store | None, live=None, *, resolver=None, enable_live=False, governance=None, **options):
+def create_server(store: Store | None, live=None, *, resolver=None, enable_live=False, governance=None, enable_workflow=False, **options):
     def scoped(*, live_call=False):
         if resolver is not None:
             return resolver(live=live_call)
@@ -53,5 +53,14 @@ def create_server(store: Store | None, live=None, *, resolver=None, enable_live=
         def get_live_observation(incident_id: IncidentID) -> dict[str, Any]:
             """Read the exact deployment-bound provider identity. No arbitrary targets or queries."""
             return invoke('get_live_observation', incident_id, lambda s: s.observe(incident_id), live_call=True)
+
+    if enable_workflow:
+        if governance is None:
+            raise ValueError('Workflow status requires HTTP governance.')
+
+        @server.tool(annotations=READ_ONLY)
+        def get_remediation_status(incident_id: IncidentID) -> dict[str, Any]:
+            """Read the latest recorded plan and verification status; no approval or execution authority."""
+            return invoke('get_remediation_status', incident_id, lambda s: s.get_remediation_status(incident_id))
 
     return server
