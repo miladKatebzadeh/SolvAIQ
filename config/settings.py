@@ -211,3 +211,6 @@ if OPSHUB_CONTROLLED_WORKFLOW_ENABLED and OPSHUB_DIAGNOSTIC_BACKEND == 'celery':
         'task': 'opshub.workflow.expire', 'schedule': 60.0,
         'options': {'queue': 'opshub.maintenance', 'expires': 50},
     }
+
+# Exact source/resource policy JSON. Unconfigured targets cannot be changed.
+OPSHUB_WORKFLOW_POLICY = os.getenv('OPSHUB_WORKFLOW_POLICY', '{}')

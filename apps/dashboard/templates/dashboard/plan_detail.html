@@ -3,6 +3,14 @@
 {% block content %}
 <a href="{% url 'dashboard:plans' %}">← Remediation review</a>
 <div class="heading"><div><h1>Plan #{{ plan.pk }}</h1><p><a href="{% url 'dashboard:incident_detail' plan.incident_id %}">{{ plan.incident.title }}</a> · {{ plan.scope.source }} / {{ plan.scope.resource }}</p><p>Owner: {{ plan.owner.get_username }} · State: {{ state }}</p>{% if plan.expires_at %}<p>Review / approval expires: {{ plan.expires_at|date:"Y-m-d H:i T" }}</p>{% endif %}</div></div>
+<section class="panel">
+  <h2>Current policy and risk</h2>
+  <p>Policy v{{ policy.version }} · Risk: {{ policy.risk }} · Environment: {{ policy.environment }} · Affected resources: {{ policy.blast_radius|default:"unknown" }}</p>
+  {% if plan.policy_snapshot %}<p>At submission: {{ plan.policy_snapshot.risk }} risk · {{ plan.policy_snapshot.environment }} · {{ plan.policy_snapshot.blast_radius|default:"unknown" }} affected</p>{% endif %}
+  {% if policy.legacy %}<p>Legacy review only. Submit a structured plan before starting work.</p>{% endif %}
+  {% if policy.reasons %}<ul>{% for reason in policy.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>{% endif %}
+  <p>Review only the listed actions. Reject conflicting manual instructions. No automated execution.</p>
+</section>
 <section class="panel"><h2>Immutable plan snapshot</h2><p class="muted">Digest: <code>{{ plan.digest }}</code></p><h3>Manual steps</h3><p class="preline">{{ plan.steps }}</p><h3>Rollback and stop conditions</h3><p class="preline">{{ plan.rollback }}</p><h3>Verification criteria</h3><p class="preline">{{ plan.verification }}</p></section>
 <section class="panel"><h2>Structured action snapshot</h2>{% if plan.schema_version == 2 %}<ol>{% for item in plan.action_snapshot %}<li><strong>{{ item.label }}</strong> · <code>{{ item.kind }}</code> · {{ item.effect }}<p>Target: {{ item.target.source }} / {{ item.target.resource }}</p>{% if item.parameters.window_minutes %}<p>Observation window: {{ item.parameters.window_minutes }} minutes</p>{% endif %}<p class="preline">{{ item.rationale }}</p><p><strong>Selected report evidence:</strong> {{ item.evidence_text }}</p></li>{% endfor %}</ol><p class="muted">Catalog version 1. These records are not executable and evidence selection is not a proof of causality.</p>{% else %}<p>Legacy text-only manual plan (schema 1).</p>{% endif %}</section>
 <section class="panel"><h2>Analysis evidence (snapshot)</h2><p class="preline">{{ plan.report_snapshot.summary }}</p><p class="preline">{{ plan.report_snapshot.root_cause }}</p><ul>{% for item in plan.report_snapshot.evidence %}<li>{{ item }}</li>{% endfor %}</ul><p>Trace: {{ plan.report_snapshot.trace_id|default:"Not recorded" }}</p><p class="muted">AI output is advisory and may be wrong. No execution or automatic recovery is implied.</p></section>
