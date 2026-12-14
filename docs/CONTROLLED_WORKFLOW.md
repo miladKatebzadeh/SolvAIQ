@@ -248,3 +248,39 @@ with its timestamp. A pass rechecks telemetry under the incident and plan
 locks. Status changes appear in the workflow history. Only an independent
 human verifier can pass the plan after reviewing its specific criteria.
 The assessment never resolves incidents, runs changes or initiates retries.
+
+## 8.3.6 — Outcome feedback for human planning
+
+Migrate through dashboard 0008. Set OPSHUB_AGENTIC_FEEDBACK_ENABLED=1
+with the controlled workflow flags and restart the web processes to opt in.
+The default is off. Disabling the flag stops new snapshots, ratings and ranking.
+Existing plan history remains visible to authorized readers.
+
+At proposal time, validated original model candidates are frozen in the
+digest-bound report, including an empty list when none are valid. Inspect
+the original suggestions on the review page. During pass or fail only, the
+independent verifier can rate the set as helpful or unhelpful, or abstain.
+The rating is recorded on the same event as the decision. A failed plan may
+still have useful suggestions. A pass may reflect a different human choice.
+
+AI Lab and the proposal form compute guidance locally from up to 50 recent
+verification events in 90 days for the same owner and incident, across
+occurrences. Scope identity, current policy assessment, catalog validation,
+plan digest, terminal event and verifier identity must match. Rejected,
+cancelled, unverified and pre-enrollment plans do not contribute. The five
+latest matching plans are linked. Counts compare suggested and selected
+kinds with exact parameters, regardless of rationale. A match does not
+prove that the suggestion caused the selection or that the action ran.
+
+Only single-action outcomes rank matching structured candidates. The score
+is (passes + 1) / (passes + failures + 2). Ties preserve model order.
+Two or more failures without a pass move the candidate into a caution list.
+The full permitted catalog remains available for human planning. Multi-action
+plans contribute only to history and selection and rating totals. Recovery
+evidence is indicated separately from manual verification. Ratings do not
+change the outcome score.
+
+This is advisory presentation. It never sends prior notes or telemetry to a
+model, trains model weights, changes the model's original answer, authorizes
+actions, or relaxes approval and recovery gates. Free-text recommendations
+are outside the structured ranking. No historical data backfill is required.

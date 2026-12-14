@@ -81,6 +81,7 @@ class RemediationPlan(models.Model):
 
 
 class PlanEvent(models.Model):
+    ai_rating = models.CharField(max_length=12, default='', blank=True)
     plan = models.ForeignKey(RemediationPlan, on_delete=models.PROTECT, related_name='events')
     actor = models.CharField(max_length=160)
     actor_id_snapshot = models.CharField(max_length=64, blank=True)

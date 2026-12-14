@@ -16,7 +16,7 @@ from apps.audit.models import AuditEvent
 from apps.mcp.action_schema import ActionError, bind_actions
 from apps.incidents.models import Incident
 from .workflow_policy import assess, decision
-from . import isolated_checks, recovery
+from . import feedback, isolated_checks, recovery
 from .models import DiagnosticJob, IsolatedRun, PlanEvent, RecoveryCheck, RemediationPlan
 
 S = RemediationPlan.State
@@ -81,9 +81,9 @@ def _digest(plan):
         separators=(',', ':')).encode()).hexdigest()
 
 
-def _record(plan, actor, previous, note):
+def _record(plan, actor, previous, note, *, ai_rating=''):
     username = actor.get_username() if actor else 'system'
-    event = PlanEvent.objects.create(plan=plan, actor=username[:160],
+    event = PlanEvent.objects.create(plan=plan, ai_rating=ai_rating, actor=username[:160],
         actor_id_snapshot=str(actor.pk) if actor else '', from_state=previous,
         to_state=plan.state, note=note, digest=plan.digest)
     # Keep detailed notes/evidence out of the legacy general audit API.
@@ -93,11 +93,11 @@ def _record(plan, actor, previous, note):
     return event
 
 
-def _move(plan, state, actor, note, expires=None):
+def _move(plan, state, actor, note, expires=None, *, ai_rating=''):
     previous = plan.state
     plan.state, plan.expires_at = state, expires
     plan.save(update_fields=['state', 'expires_at', 'updated_at'])
-    return _record(plan, actor, previous, note)
+    return _record(plan, actor, previous, note, ai_rating=ai_rating)
 
 
 def _scope_valid(plan, incident):
@@ -174,6 +174,8 @@ def propose(actor, job_id, *, steps, rollback, verification, actions):
             'recommended_steps', 'verification_steps', 'engine_status', 'trace_id')},
         steps=steps, rollback=rollback, verification=verification, expires_at=now + REVIEW_TTL,
         schema_version=2, action_snapshot=snapshot)
+    if settings.OPSHUB_AGENTIC_FEEDBACK_ENABLED:
+        plan.report_snapshot['action_candidates'] = feedback.candidates(report, incident.source)
     plan.policy_snapshot = assess(plan)
     policy = decision(plan, actor)
     if policy['reasons']:
@@ -234,10 +236,13 @@ def actions_for(plan, actor, *, policy=None):
     return actions
 
 
-def transition(actor, plan_id, *, action, expected_state, expected_digest, note):
+def transition(actor, plan_id, *, action, expected_state, expected_digest, note, ai_rating=''):
     if not enabled() or not staff(actor):
         raise PermissionDenied
     note = _required(note, 2000)
+    if not isinstance(ai_rating, str) or (ai_rating and (action not in ('pass', 'fail') or ai_rating not in ('helpful', 'unhelpful')
+            or not settings.OPSHUB_AGENTIC_FEEDBACK_ENABLED)):
+        raise WorkflowConflict('Ratings are available only during independent verification.')
     if action == 'run_checks':
         return _run_checks(actor, plan_id, expected_state, expected_digest, note)
     changed = False
@@ -267,6 +272,8 @@ def transition(actor, plan_id, *, action, expected_state, expected_digest, note)
             raise WorkflowConflict('Plan snapshot integrity check failed.')
         if plan.schema_version not in (1, 2) or (plan.schema_version == 1 and plan.action_snapshot):
             raise WorkflowConflict('Unsupported plan schema.')
+        if ai_rating and not plan.report_snapshot.get('action_candidates'):
+            raise WorkflowConflict('No recorded AI candidates to rate.')
         now = timezone.now()
         changed = _expire_or_invalidate(plan, incident, now)
         if not changed:
@@ -287,7 +294,8 @@ def transition(actor, plan_id, *, action, expected_state, expected_digest, note)
                 states = {'approve': S.APPROVED, 'approve_checks': S.APPROVED, 'reject': S.REJECTED, 'start': S.MANUAL,
                     'report': S.VERIFY, 'pass': S.PASSED, 'fail': S.FAILED, 'cancel': S.CANCELLED}
                 approval = states[action] == S.APPROVED
-                event = _move(plan, states[action], actor, note, now + APPROVAL_TTL if approval else None)
+                event = _move(plan, states[action], actor, note, now + APPROVAL_TTL if approval else None,
+                    ai_rating=ai_rating)
                 if action == 'approve_checks':
                     IsolatedRun.objects.create(plan=plan, approval=event)
                 if action == 'report' and settings.OPSHUB_RECOVERY_VERIFICATION_ENABLED:
