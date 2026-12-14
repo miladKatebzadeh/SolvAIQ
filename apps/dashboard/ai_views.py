@@ -55,4 +55,8 @@ def ai_lab(request, incident_id=None, parent_id=None):
 def diagnostic_detail(request, pk):
     _allowed(request)
     job = get_object_or_404(DiagnosticJob.objects.select_related('incident'), pk=pk, owner=request.user)
-    return render(request, 'dashboard/diagnostic_detail.html', {'job': job, 'diagnostic_backend': settings.OPSHUB_DIAGNOSTIC_BACKEND})
+    from .workflow import enabled, eligible, proposer
+    plan = getattr(job, 'remediation_plan', None) if enabled() and proposer(request.user) else None
+    return render(request, 'dashboard/diagnostic_detail.html', {'job': job,
+        'diagnostic_backend': settings.OPSHUB_DIAGNOSTIC_BACKEND, 'plan': plan,
+        'can_propose': enabled() and proposer(request.user) and eligible(job) and plan is None})

@@ -233,6 +233,9 @@ def _tar_bytes(files):
 class MCPSandboxExecutor:
     @staticmethod
     def execute_tool_safe(tool_code: str, env_vars: dict | None = None) -> dict:
+        from django.conf import settings
+        if settings.OPSHUB_CONTROLLED_WORKFLOW_ENABLED:
+            return _failure('Legacy execution is disabled in controlled workflow mode.')
         env_vars = env_vars or {}
         code = tool_code or ""
         if not code.strip():

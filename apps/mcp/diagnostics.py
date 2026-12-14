@@ -8,6 +8,7 @@ from contextlib import contextmanager
 
 import requests
 
+from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
 from django.utils.text import slugify
@@ -812,6 +813,9 @@ def maybe_execute(reply_text: str, decisions: dict, allowed_target=None) -> dict
         'checked': None,
         'proof': 'not rechecked',
     }
+    if settings.OPSHUB_CONTROLLED_WORKFLOW_ENABLED:
+        meta['error'] = 'Legacy execution disabled in controlled workflow mode.'
+        return meta
     try:
         parsed = json.loads(reply_text)
     except (TypeError, json.JSONDecodeError):
@@ -880,6 +884,8 @@ def _confirm_recovery(agent, decisions):
 
 
 def diagnose(user_message: str, allow_remediation: bool = False, resource_scope=None, routing_message=None, observed_at=None) -> dict:
+    if settings.OPSHUB_CONTROLLED_WORKFLOW_ENABLED:
+        allow_remediation = False
     user_message = (user_message or '').strip()
     if not user_message:
         return {'reply': '', 'engine_status': 'error', 'agent_automation': {'agent_triggered': False}, 'detail': 'empty'}
@@ -1004,7 +1010,7 @@ def diagnose(user_message: str, allow_remediation: bool = False, resource_scope=
         except Exception:
             logger.exception('evidence query failed')
             evidence = {}
-        catalog = active_tool_catalog()
+        catalog = [] if settings.OPSHUB_CONTROLLED_WORKFLOW_ENABLED else active_tool_catalog()
         pipeline_failure = None
         for row in (incident_context.get('evidence') or {}).get('ci_pipeline_logs', []):
             if isinstance(row, dict) and isinstance(row.get('failure_analysis'), dict):
@@ -1094,6 +1100,9 @@ supports it. Never claim a command ran merely because it is recommended.
 If runbooks are empty, base the answer on available Alert/Error evidence and
 explicitly say that no matching Runbook was found.
 """
+        if settings.OPSHUB_CONTROLLED_WORKFLOW_ENABLED:
+            from apps.mcp.action_schema import model_prompt
+            system_prompt += model_prompt(trace_scope.get('source'))
         retry_prompt = system_prompt + '\nThe previous reply was rejected. Return only the JSON object.'
         try:
             with _child_span(langfuse, STAGES['llm'], {
@@ -1204,6 +1213,7 @@ explicitly say that no matching Runbook was found.
                     # Discard a contradictory model-authored report when the model
                     # denied an independently observed Incident.
                     parsed.pop('user_report', None)
+                    parsed.pop('action_candidates', None)
                     parsed['evidence_refs'] = (
                         ['jenkins_console', 'monitored incident alert']
                         if found_error else ['monitored incident alert']

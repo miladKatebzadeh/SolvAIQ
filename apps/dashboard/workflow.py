@@ -1,0 +1,269 @@
+"""Transactional human-reviewed workflow; deliberately no execution adapter."""
+import hashlib
+import json
+import os
+from datetime import timedelta
+from secrets import compare_digest
+
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+
+from apps.audit.models import AuditEvent
+from apps.mcp.action_schema import ActionError, bind_actions, validate_snapshot
+from apps.incidents.models import Incident
+from .models import DiagnosticJob, PlanEvent, RemediationPlan
+
+S = RemediationPlan.State
+ACTIVE = (S.PROPOSED, S.APPROVED, S.MANUAL, S.VERIFY)
+REVIEW_TTL = timedelta(hours=1)
+APPROVAL_TTL = timedelta(minutes=30)
+REPORT_TTL = timedelta(hours=1)
+
+
+class WorkflowConflict(ValueError):
+    pass
+
+
+def enabled():
+    return settings.OPSHUB_CONTROLLED_WORKFLOW_ENABLED and settings.OPSHUB_DJANGO_UI_ENABLED and not os.getenv('OPSHUB_WORKSPACE_ID')
+
+
+def incident_scope(incident):
+    # last_seen advances on every healthy collection; occurrence identity is stable.
+    return {'incident_id': incident.pk, 'fingerprint': incident.fingerprint,
+        'source': incident.source, 'resource': incident.resource, 'severity': incident.severity,
+        'occurrences': incident.occurrence_count, 'occurrence_key': incident.last_occurrence_key}
+
+
+def staff(user):
+    return user.is_authenticated and user.is_active and user.is_staff
+
+
+def proposer(user):
+    return staff(user) and user.has_perms(['dashboard.add_diagnosticjob', 'dashboard.add_remediationplan',
+        'incidents.change_incident'])
+
+
+def reviewer(user):
+    return staff(user) and user.has_perm('dashboard.review_remediationplan')
+
+
+def verifier(user):
+    return staff(user) and user.has_perm('dashboard.verify_remediationplan')
+
+
+def visible(user):
+    rows = RemediationPlan.objects.none()
+    if not enabled() or not staff(user):
+        return rows
+    if reviewer(user) or verifier(user):
+        return RemediationPlan.objects.all()
+    if proposer(user):
+        return RemediationPlan.objects.filter(owner=user)
+    return rows
+
+
+def _digest(plan):
+    data = {'job': plan.job_id, 'incident': plan.incident_id, 'owner': plan.owner_id,
+        'scope': plan.scope, 'report': plan.report_snapshot, 'steps': plan.steps,
+        'rollback': plan.rollback, 'verification': plan.verification}
+    if plan.schema_version != 1:
+        data.update(schema_version=plan.schema_version, actions=plan.action_snapshot)
+    return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False,
+        separators=(',', ':')).encode()).hexdigest()
+
+
+def _record(plan, actor, previous, note):
+    username = actor.get_username() if actor else 'system'
+    PlanEvent.objects.create(plan=plan, actor=username[:160],
+        actor_id_snapshot=str(actor.pk) if actor else '', from_state=previous,
+        to_state=plan.state, note=note, digest=plan.digest)
+    # Keep detailed notes/evidence out of the legacy general audit API.
+    AuditEvent.objects.create(actor=username[:160], action='workflow_transition',
+        resource_type='remediation_plan', resource_id=str(plan.pk),
+        payload={'from': previous, 'to': plan.state, 'digest': plan.digest})
+
+
+def _move(plan, state, actor, note, expires=None):
+    previous = plan.state
+    plan.state, plan.expires_at = state, expires
+    plan.save(update_fields=['state', 'expires_at', 'updated_at'])
+    _record(plan, actor, previous, note)
+
+
+def _scope_valid(plan, incident):
+    return incident.status != Incident.Status.RESOLVED and plan.scope == incident_scope(incident)
+
+
+def effective_state(plan, now=None):
+    now = now or timezone.now()
+    if plan.state in (S.PROPOSED, S.APPROVED):
+        if plan.expires_at is None or plan.expires_at <= now:
+            return S.EXPIRED
+        if not _scope_valid(plan, plan.incident):
+            return S.INVALIDATED
+    return plan.state
+
+
+def _expire_or_invalidate(plan, incident, now):
+    if plan.state not in (S.PROPOSED, S.APPROVED):
+        return False
+    if plan.expires_at is None or plan.expires_at <= now:
+        _move(plan, S.EXPIRED, None, 'Review or approval window ended.')
+        return True
+    if not _scope_valid(plan, incident):
+        _move(plan, S.INVALIDATED, None, 'Incident resolved or occurrence identity changed.')
+        return True
+    return False
+
+
+def _required(value, maximum):
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > maximum:
+        raise WorkflowConflict('Provide nonempty bounded text for all required fields.')
+    return value.strip()
+
+
+def eligible(job, now=None):
+    now = now or timezone.now()
+    report = job.result if isinstance(job.result, dict) else {}
+    return (job.status == DiagnosticJob.Status.COMPLETE and job.incident_id is not None
+        and job.finished_at is not None and now - REPORT_TTL <= job.finished_at <= now
+        and report.get('engine_status') == 'ok' and isinstance(report.get('evidence'), list)
+        and any(isinstance(item, str) and item.strip() for item in report['evidence'])
+        and report.get('review_scope') == incident_scope(job.incident)
+        and job.incident.status != Incident.Status.RESOLVED)
+
+
+@transaction.atomic
+def propose(actor, job_id, *, steps, rollback, verification, actions):
+    if not enabled() or not proposer(actor):
+        raise PermissionDenied
+    steps, rollback, verification = (_required(v, 4000) for v in (steps, rollback, verification))
+    # Acquire incident lock before plan/job locks consistently across transitions.
+    job = DiagnosticJob.objects.filter(pk=job_id, owner=actor).first()
+    if job is None or job.incident_id is None:
+        raise WorkflowConflict('A completed, incident-linked analysis owned by you is required.')
+    incident = Incident.objects.select_for_update().get(pk=job.incident_id)
+    job = DiagnosticJob.objects.select_for_update().get(pk=job.pk, owner=actor)
+    job.incident = incident
+    now = timezone.now()
+    if not eligible(job, now):
+        raise WorkflowConflict('Run a fresh successful incident analysis with evidence before proposing a plan.')
+    if RemediationPlan.objects.filter(job=job).exists():
+        raise WorkflowConflict('This analysis already has a plan. Run a fresh analysis to propose another.')
+    for existing in RemediationPlan.objects.select_for_update().filter(incident=incident, state__in=ACTIVE):
+        _expire_or_invalidate(existing, incident, now)
+    if RemediationPlan.objects.filter(incident=incident, state__in=ACTIVE).exists():
+        raise WorkflowConflict('An active plan already exists for this incident.')
+    report = job.result
+    try:
+        snapshot = bind_actions(actions, incident_scope(incident), report.get('evidence'))
+    except ActionError as exc:
+        raise WorkflowConflict(str(exc)) from exc
+    plan = RemediationPlan(job=job, incident=incident, owner=actor, scope=incident_scope(incident),
+        report_snapshot={k: report.get(k) for k in ('title', 'summary', 'root_cause', 'evidence',
+            'recommended_steps', 'verification_steps', 'engine_status', 'trace_id')},
+        steps=steps, rollback=rollback, verification=verification, expires_at=now + REVIEW_TTL,
+        schema_version=2, action_snapshot=snapshot)
+    plan.digest = _digest(plan)
+    plan.save()
+    _record(plan, actor, '', 'Human-authored plan submitted for review. No execution authorized.')
+    return plan
+
+
+def actions_for(plan, actor):
+    if not enabled() or not staff(actor):
+        return []
+    owner = plan.owner_id == actor.pk
+    state = effective_state(plan)
+    actions = []
+    if state == S.PROPOSED and not owner and reviewer(actor):
+        actions += [('approve', 'Approve for manual work'), ('reject', 'Reject')]
+    if state == S.APPROVED and owner and proposer(actor):
+        actions += [('start', 'Record start of manual work')]
+    if state == S.MANUAL and owner and proposer(actor):
+        actions += [('report', 'Submit manual outcome for verification')]
+    if state == S.VERIFY and not owner and verifier(actor):
+        actions += [('pass', 'Record verification passed'), ('fail', 'Record verification failed')]
+    if state in ACTIVE and ((owner and proposer(actor)) or reviewer(actor)):
+        actions += [('cancel', 'Cancel / abandon plan')]
+    return actions
+
+
+def transition(actor, plan_id, *, action, expected_state, expected_digest, note):
+    if not enabled() or not staff(actor):
+        raise PermissionDenied
+    note = _required(note, 2000)
+    changed = False
+    with transaction.atomic():
+        initial = visible(actor).filter(pk=plan_id).first()
+        if initial is None:
+            raise PermissionDenied
+        incident = Incident.objects.select_for_update().get(pk=initial.incident_id)
+        plan = RemediationPlan.objects.select_for_update().get(pk=plan_id)
+        plan.incident = incident
+        # Authorization is checked independently of any browser-supplied role/state.
+        owner = actor.pk == plan.owner_id
+        if action in ('approve', 'reject') and (owner or not reviewer(actor)):
+            raise PermissionDenied
+        if action in ('start', 'report') and (not owner or not proposer(actor)):
+            raise PermissionDenied
+        if action in ('pass', 'fail') and (owner or not verifier(actor)):
+            raise PermissionDenied
+        if action == 'cancel' and not ((owner and proposer(actor)) or reviewer(actor)):
+            raise PermissionDenied
+        if action not in ('approve', 'reject', 'start', 'report', 'pass', 'fail', 'cancel'):
+            raise WorkflowConflict('Unknown transition.')
+        if plan.state != expected_state or not compare_digest(plan.digest, expected_digest or ''):
+            raise WorkflowConflict('Plan changed. Refresh before taking action.')
+        if not compare_digest(plan.digest, _digest(plan)):
+            raise WorkflowConflict('Plan snapshot integrity check failed.')
+        if plan.schema_version not in (1, 2) or (plan.schema_version == 1 and plan.action_snapshot):
+            raise WorkflowConflict('Unsupported plan schema.')
+        if plan.schema_version == 2 and action in ('approve', 'start'):
+            try:
+                validate_snapshot(plan.action_snapshot, plan.scope, plan.report_snapshot.get('evidence'))
+            except ActionError as exc:
+                raise WorkflowConflict(str(exc)) from exc
+        now = timezone.now()
+        changed = _expire_or_invalidate(plan, incident, now)
+        if not changed:
+            if action in ('approve', 'start'):
+                if not proposer(get_user_model().objects.get(pk=plan.owner_id)):
+                    raise WorkflowConflict('Plan owner is no longer authorized.')
+            if action == 'start':
+                approval = plan.events.filter(to_state=S.APPROVED).last()
+                approver = get_user_model().objects.filter(pk=approval.actor_id_snapshot).first() if approval else None
+                if approver is None or not reviewer(approver) or approver.pk == plan.owner_id:
+                    raise WorkflowConflict('Approval is no longer valid. Cancel and submit a fresh plan.')
+            if action not in dict(actions_for(plan, actor)):
+                raise WorkflowConflict('Transition is not allowed from the current state.')
+            states = {'approve': S.APPROVED, 'reject': S.REJECTED, 'start': S.MANUAL,
+                'report': S.VERIFY, 'pass': S.PASSED, 'fail': S.FAILED, 'cancel': S.CANCELLED}
+            _move(plan, states[action], actor, note, now + APPROVAL_TTL if action == 'approve' else None)
+    # Persist invalidation/expiry and its event before reporting the conflict.
+    if changed:
+        raise WorkflowConflict('Plan expired or the incident changed. Obtain a fresh analysis.')
+    return plan
+
+
+def expire_due(limit=100):
+    """Materialize expired states in small transactions, never run operations."""
+    if not enabled():
+        return 0
+    now = timezone.now()
+    candidates = list(RemediationPlan.objects.filter(state__in=[S.PROPOSED, S.APPROVED])
+        .filter(Q(expires_at__isnull=True) | Q(expires_at__lte=now))
+        .order_by('expires_at', 'pk').values_list('pk', 'incident_id')[:limit])
+    count = 0
+    for pk, incident_id in candidates:
+        with transaction.atomic():
+            incident = Incident.objects.select_for_update().get(pk=incident_id)
+            plan = RemediationPlan.objects.select_for_update().filter(pk=pk).first()
+            if plan is not None and _expire_or_invalidate(plan, incident, timezone.now()):
+                count += 1
+    return count

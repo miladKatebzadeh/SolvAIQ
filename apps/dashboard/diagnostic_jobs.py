@@ -89,9 +89,17 @@ def diagnose_job(job_id):
         scope = None
         routing = job.question
         observed_at = None
+    from .workflow import incident_scope
+    review_scope = incident_scope(incident) if incident else None
     result = diagnose(prompt, allow_remediation=False, resource_scope=scope,
         routing_message=routing, observed_at=observed_at)
-    return _report(result)
+    report = _report(result)
+    if review_scope:
+        report['review_scope'] = review_scope
+        if settings.OPSHUB_CONTROLLED_WORKFLOW_ENABLED and report['engine_status'] == 'ok':
+            from apps.mcp.action_schema import model_candidates
+            report['action_candidates'] = model_candidates(result.get('reply'), review_scope['source'])
+    return report
 
 
 def process_one():
