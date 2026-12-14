@@ -206,6 +206,11 @@ if OPSHUB_CONTROLLED_WORKFLOW_ENABLED and os.getenv('OPSHUB_WORKSPACE_ID'):
     raise RuntimeError('Controlled workflow is currently restricted to local runtimes.')
 
 if OPSHUB_CONTROLLED_WORKFLOW_ENABLED and OPSHUB_DIAGNOSTIC_BACKEND == 'celery':
+    CELERY_TASK_ROUTES['opshub.workflow.verify'] = {'queue': 'opshub.maintenance'}
+    CELERY_BEAT_SCHEDULE['verify-workflow-recovery'] = {
+        'task': 'opshub.workflow.verify', 'schedule': 60.0,
+        'options': {'queue': 'opshub.maintenance', 'expires': 50},
+    }
     CELERY_TASK_ROUTES['opshub.workflow.expire'] = {'queue': 'opshub.maintenance'}
     CELERY_BEAT_SCHEDULE['expire-workflow-plans'] = {
         'task': 'opshub.workflow.expire', 'schedule': 60.0,
@@ -215,3 +220,4 @@ if OPSHUB_CONTROLLED_WORKFLOW_ENABLED and OPSHUB_DIAGNOSTIC_BACKEND == 'celery':
 # Exact source/resource policy JSON. Unconfigured targets cannot be changed.
 OPSHUB_WORKFLOW_POLICY = os.getenv('OPSHUB_WORKFLOW_POLICY', '{}')
 OPSHUB_ISOLATED_CHECKS_ENABLED = os.getenv('OPSHUB_ISOLATED_CHECKS_ENABLED', '0') == '1'
+OPSHUB_RECOVERY_VERIFICATION_ENABLED = os.getenv('OPSHUB_RECOVERY_VERIFICATION_ENABLED', '0') == '1'

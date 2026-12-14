@@ -102,3 +102,15 @@ class IsolatedRun(models.Model):
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
     results = models.JSONField(default=list, blank=True)
+
+
+class RecoveryCheck(models.Model):
+    """Bounded observation window following a human outcome report."""
+    plan = models.OneToOneField(RemediationPlan, on_delete=models.PROTECT, related_name='recovery')
+    report = models.OneToOneField(PlanEvent, on_delete=models.PROTECT)
+    status = models.CharField(max_length=20, default='pending')
+    reason = models.CharField(max_length=160, default='Waiting for post-report telemetry.')
+    checked_at = models.DateTimeField(db_index=True)
+    deadline = models.DateTimeField()
+    samples = models.JSONField(default=list, blank=True)
+    baseline = models.CharField(max_length=64, blank=True)

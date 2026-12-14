@@ -16,8 +16,8 @@ from apps.audit.models import AuditEvent
 from apps.mcp.action_schema import ActionError, bind_actions
 from apps.incidents.models import Incident
 from .workflow_policy import assess, decision
-from . import isolated_checks
-from .models import DiagnosticJob, IsolatedRun, PlanEvent, RemediationPlan
+from . import isolated_checks, recovery
+from .models import DiagnosticJob, IsolatedRun, PlanEvent, RecoveryCheck, RemediationPlan
 
 S = RemediationPlan.State
 ACTIVE = (S.PROPOSED, S.APPROVED, S.MANUAL, S.VERIFY)
@@ -225,7 +225,10 @@ def actions_for(plan, actor, *, policy=None):
     if state == S.MANUAL and owner and proposer(actor):
         actions += [('report', 'Submit manual outcome for verification')]
     if state == S.VERIFY and not owner and verifier(actor):
-        actions += [('pass', 'Record verification passed'), ('fail', 'Record verification failed')]
+        check = getattr(plan, 'recovery', None)
+        if not check or check.status == 'recovered':
+            actions.append(('pass', 'Record verification passed'))
+        actions.append(('fail', 'Record verification failed'))
     if state in ACTIVE and ((owner and proposer(actor)) or reviewer(actor)):
         actions += [('cancel', 'Cancel / abandon plan')]
     return actions
@@ -238,6 +241,7 @@ def transition(actor, plan_id, *, action, expected_state, expected_digest, note)
     if action == 'run_checks':
         return _run_checks(actor, plan_id, expected_state, expected_digest, note)
     changed = False
+    blocked = None
     with transaction.atomic():
         initial = visible(actor).filter(pk=plan_id).first()
         if initial is None:
@@ -271,14 +275,25 @@ def transition(actor, plan_id, *, action, expected_state, expected_digest, note)
                 policy = current_policy(plan, actor)
                 if policy['reasons']:
                     raise WorkflowConflict(' '.join(policy['reasons']))
-            if action not in dict(actions_for(plan, actor, policy=policy)):
-                raise WorkflowConflict('Transition is not allowed from the current state.')
-            states = {'approve': S.APPROVED, 'approve_checks': S.APPROVED, 'reject': S.REJECTED, 'start': S.MANUAL,
-                'report': S.VERIFY, 'pass': S.PASSED, 'fail': S.FAILED, 'cancel': S.CANCELLED}
-            approval = states[action] == S.APPROVED
-            event = _move(plan, states[action], actor, note, now + APPROVAL_TTL if approval else None)
-            if action == 'approve_checks':
-                IsolatedRun.objects.create(plan=plan, approval=event)
+            if action == 'pass' and plan.state == S.VERIFY:
+                check = getattr(plan, 'recovery', None)
+                if check:
+                    _refresh_recovery(plan, check)
+                    if check.status != 'recovered':
+                        blocked = check.reason
+            if not blocked:
+                if action not in dict(actions_for(plan, actor, policy=policy)):
+                    raise WorkflowConflict('Transition is not allowed from the current state.')
+                states = {'approve': S.APPROVED, 'approve_checks': S.APPROVED, 'reject': S.REJECTED, 'start': S.MANUAL,
+                    'report': S.VERIFY, 'pass': S.PASSED, 'fail': S.FAILED, 'cancel': S.CANCELLED}
+                approval = states[action] == S.APPROVED
+                event = _move(plan, states[action], actor, note, now + APPROVAL_TTL if approval else None)
+                if action == 'approve_checks':
+                    IsolatedRun.objects.create(plan=plan, approval=event)
+                if action == 'report' and settings.OPSHUB_RECOVERY_VERIFICATION_ENABLED:
+                    recovery.enroll(plan, event)
+    if blocked:
+        raise WorkflowConflict(blocked)
     # Persist invalidation/expiry and its event before reporting the conflict.
     if changed:
         raise WorkflowConflict('Plan expired or the incident changed. Obtain a fresh analysis.')
@@ -366,3 +381,31 @@ def _run_checks(actor, plan_id, state, digest, note):
         if run.status != 'running':
             break
     return plan
+
+
+def _refresh_recovery(plan, check):
+    # The caller holds incident and plan locks, including on the final pass path.
+    if recovery.refresh(check, plan, timezone.now(), incident_scope(plan.incident), _digest(plan)):
+        _record(plan, None, plan.state, f'Recovery {check.status}. {check.reason}')
+
+
+def verify_due(limit=100):
+    """Rotate oldest assessments first. Enrolled plans stay gated if enrollment stops."""
+    if not enabled():
+        return 0
+    due = RecoveryCheck.objects.filter(plan__state=S.VERIFY,
+        checked_at__lte=timezone.now() - timedelta(seconds=30)).exclude(status__in=recovery.TERMINAL)
+    candidates = list(due.order_by('checked_at', 'pk').values_list('plan_id', 'plan__incident_id')[:limit])
+    count = 0
+    for plan_id, incident_id in candidates:
+        with transaction.atomic():
+            incident = Incident.objects.select_for_update().get(pk=incident_id)
+            plan = RemediationPlan.objects.select_for_update().get(pk=plan_id)
+            if plan.state != S.VERIFY or plan.incident_id != incident_id:
+                continue
+            plan.incident = incident
+            check = due.filter(plan_id=plan.pk).select_related('report').first()
+            if check:
+                _refresh_recovery(plan, check)
+                count += 1
+    return count

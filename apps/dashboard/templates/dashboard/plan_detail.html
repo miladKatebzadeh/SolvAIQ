@@ -26,6 +26,18 @@
   {% endfor %}</ol>
 </section>
 {% endif %}
+{% if plan.recovery %}
+<section class="panel">
+  <h2>Automatic recovery assessment</h2>
+  <p>Last assessment: <strong>{{ plan.recovery.status }}</strong> · {{ plan.recovery.checked_at|date:"Y-m-d H:i:s T" }}</p>
+  <p>{{ plan.recovery.reason }}</p>
+  <p>Deadline: {{ plan.recovery.deadline|date:"Y-m-d H:i:s T" }}</p>
+  {% if plan.recovery.samples %}
+    <p>Retained healthy observations (ISO 8601): {{ plan.recovery.samples|join:", " }}</p>
+  {% endif %}
+  <p>Passing requires a fresh check and independent review of the verification criteria.</p>
+</section>
+{% endif %}
 {% if actions %}<section class="panel"><h2>Record decision</h2><p class="muted">Only “Run approved isolated checks once” processes stored data. All infrastructure changes remain manual.</p><form method="post" action="{% url 'dashboard:plan_transition' plan.pk %}">{% csrf_token %}<input type="hidden" name="expected_state" value="{{ plan.state }}"><input type="hidden" name="expected_digest" value="{{ plan.digest }}"><label>Decision<select name="action">{% for key, label in actions %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label><label>Reason, observed outcome or verification evidence<textarea name="note" maxlength="2000" rows="5" required></textarea></label><label><input type="checkbox" name="confirm" required> Confirm this manual decision against the plan snapshot</label><button class="primary" type="submit">Record decision</button></form></section>{% endif %}
 <section class="panel"><h2>Workflow history</h2><ol class="timeline">{% for event in events %}<li><strong>{{ event.from_state|default:"created" }} → {{ event.to_state }}</strong><small>{{ event.actor }} · {{ event.created_at|date:"Y-m-d H:i:s T" }}</small><p class="preline">{{ event.note }}</p></li>{% endfor %}</ol></section>
 {% endblock %}

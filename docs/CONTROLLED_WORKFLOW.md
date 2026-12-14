@@ -205,3 +205,46 @@ can take effect between steps. A crash cannot replay the attempt. The existing
 expiry sweep closes interrupted runs after 30 seconds. Review partial results
 and submit a fresh plan for another attempt. Disable the extra flag to stop
 new checks without disabling the controlled workflow.
+
+## 8.3.5 — Automatic recovery verification
+
+Apply dashboard migration 0007. Set OPSHUB_RECOVERY_VERIFICATION_ENABLED=1
+alongside the controlled workflow flags and restart all services to enroll
+new outcome reports. The default is off. Existing manual reports retain their
+original workflow. Turning enrollment off does not remove a recorded gate.
+This feature reads collector data independently of the isolated checks flag.
+No model output, manual note or isolated process exit code proves recovery.
+
+Celery diagnostic mode schedules opshub.workflow.verify once a minute on
+opshub.maintenance. Otherwise run the following command every minute:
+
+```sh
+python manage.py verify_workflow_recovery
+```
+
+The sweep checks up to 100 due plans, oldest assessment first. Monitor
+throughput and collector cadence. Use a collection interval well below 60
+seconds. A check requires a resolved incident with unchanged occurrence and
+scope plus three distinct healthy source timestamps after the report spanning
+at least two minutes. The latest sample must be at most 90 seconds old and
+successive samples at most 90 seconds apart. Missing, future, stale or
+unhealthy data resets the streak. The panel retains the first and last two
+timestamps. These are sampled observations. Short failures can be missed
+when collectors overwrite rows between checks.
+
+* Docker requires running, no OOM and a stable restart count. Healthcheck
+  incidents additionally require explicit healthy status.
+* Jenkins requires a successful build newer than the failed number, observed
+  after reporting and covered by a successful Jenkins collection. Heartbeats
+  alone cannot advance the streak. Changing build number restarts the window.
+* Prometheus and Alertmanager require an explicit NORMAL row matching the
+  incident fingerprint, including the provider and applicable label set.
+  At most 200 recent same-name candidates are searched. Absence is unknown.
+
+A changed scope or occurrence, invalid report binding or 30-minute deadline
+ends eligibility. Record failure or cancel and replan. Reviewers can still
+record failure without healthy telemetry. The last assessment remains visible
+with its timestamp. A pass rechecks telemetry under the incident and plan
+locks. Status changes appear in the workflow history. Only an independent
+human verifier can pass the plan after reviewing its specific criteria.
+The assessment never resolves incidents, runs changes or initiates retries.
