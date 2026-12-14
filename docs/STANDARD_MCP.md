@@ -233,3 +233,82 @@ subprocess against disposable PostgreSQL. Real model response quality, live
 provider RBAC/network policies, concurrent workload and production timeouts
 still require acceptance tests. Remote transport/authentication and durable
 per-call audit are later phases.
+
+
+## Phase 4 — authenticated Streamable HTTP
+
+A separate opt-in entry point, `python -m opshub_mcp.http_server`, serves
+the SDK's stateless Streamable HTTP endpoint at /mcp. The stdio server and
+internal client are unchanged. This server is an OAuth resource server, not
+an authorization server. Use a trusted external issuer that issues RFC 9068
+style RS256 JWT access tokens for machine clients. The operator installs the
+issuer's RSA public key (at least 2048 bits); no signing key or client secret
+belongs on OpsHub. It does not fetch arbitrary JWKS or follow token header URLs.
+
+Example deployment environment, in a separate private process:
+```dotenv
+OPSHUB_MCP_ENABLED=1
+OPSHUB_MCP_INCIDENT_IDS=42,57
+OPSHUB_MCP_HTTP_ENABLED=1
+OPSHUB_MCP_HTTP_ISSUER=https://identity.example.internal/
+OPSHUB_MCP_HTTP_RESOURCE=https://mcp.example.internal/mcp
+OPSHUB_MCP_HTTP_PUBLIC_KEY=/etc/opshub/issuer-public.pem
+OPSHUB_MCP_HTTP_CLIENTS={"client-a":{"incident_ids":[42],"allow_live":false},"client-b":{"incident_ids":[57],"allow_live":true}}
+OPSHUB_MCP_HTTP_PORT=8765
+```
+Retain the separate reader DSN and optional live provider configuration from
+earlier phases. Install requirements-mcp.txt. Configure the IdP separately:
+token type at+jwt (or application/at+jwt), alg RS256, exact issuer and sole
+audience equal to the resource URL, integer iat and exp with at most 900
+seconds lifetime, sub equal to registered client_id, and a string scope
+containing opshub:read. Live calls require opshub:live in addition to
+opshub:read and an explicit allow_live client policy. This is intentionally
+machine-to-machine only, not delegated end-user login. Client identifiers
+must be registered in deployment policy and incident IDs must be a subset
+of the global allowlist. Each tool builds a new narrowed store; the server
+never forwards caller tokens to provider APIs. Tool annotations do not grant
+access. The SDK handles protected-resource metadata and 401/403 challenges.
+
+Run:
+```sh
+python -m pip install -r requirements-mcp.txt
+python -m opshub_mcp.http_server
+```
+The process binds ONLY 127.0.0.1. Put a trusted HTTPS reverse proxy on the
+same host in front of it, preserve the canonical external Host and
+Authorization headers, and expose only /mcp and
+/.well-known/oauth-protected-resource/mcp (and any SDK metadata routes
+required by the selected protocol). Do not expose the loopback listener
+directly, add an HTTP forwarding route, or trust arbitrary forwarded headers.
+Terminate TLS at the proxy, restrict network access, cap request headers
+and connection rates there, disable credential logging and keep the proxy
+timeout consistent with provider and SQL limits. No CORS is enabled; Origin,
+when present, must match the canonical HTTPS origin. The SDK additionally
+enforces Host/Origin validation. Clients use the issuer's own OAuth flow
+and send Authorization: Bearer on every request.
+
+Stateless JSON mode avoids cross-client session affinity and server session
+reuse. Request bodies are limited to 64 KiB and five seconds to receive.
+There are eight concurrent request slots, a global process-local token bucket
+(30 burst, 120/min refill) and per-configured-client tool buckets (10 burst,
+30/min refill). Global excess returns HTTP 429; tool excess returns an MCP
+tool error. These are bounded single-process safeguards, not distributed
+quotas or a denial-of-service guarantee. Use one process, a gateway and
+network policy. The synchronous legacy store/connectors can still block an
+event loop during provider calls; load testing and worker isolation remain
+necessary. No per-call durable audit yet.
+
+Public key rotation and client policy changes require restarting the HTTP
+process. Offline JWT validation does not provide immediate IdP revocation;
+use short lifetimes and remove a client from policy/restart when necessary.
+No token issuance, dynamic registration, automatic JWKS refresh, browser
+OAuth UI, refresh token handling, public ingress, TLS configuration of the
+actual deployment or multi-tenant hosted support is supplied. HTTP clients
+must be compatible with the configured issuer and access-token profile.
+The internal AI Lab client continues to use stdio.
+
+CI tests signed tokens, expiration/audience/issuer and client policy checks,
+SDK HTTP authentication and metadata, cross-client scope isolation, request
+validation and size limits through an ASGI HTTP test client. Real IdP/TLS
+integration, proxy configuration, load and production security acceptance
+are still required. No production deployment or Django migration is needed.
