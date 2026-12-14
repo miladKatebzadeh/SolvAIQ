@@ -101,3 +101,71 @@ egress policy, internal MCP client integration into the diagnostic engine,
 and authenticated Streamable HTTP with per-client authorization. Mutating
 tools must wait for isolated execution and policy/approval enforcement in 8.3.
 No public HTTP endpoint or autonomous remediation is introduced in phase 1.
+
+
+## Phase 2 — opt-in live infrastructure connectors
+
+The fifth tool, `get_live_observation(incident_id)`, is registered only when
+`OPSHUB_MCP_LIVE_ENABLED=1` and valid deployment bindings exist. Existing four
+SQL tools remain unchanged. Each incident ID must be in the existing allowlist.
+One explicit provider identity is bound per incident. Source/resource are
+checked against SQL before and after the call; no model-supplied URL, query,
+resource name, HTTP method or credential is accepted.
+
+Example private host environment (replace example IDs, names and identities):
+```dotenv
+OPSHUB_MCP_ENABLED=1
+OPSHUB_MCP_INCIDENT_IDS=42,57,61,70
+OPSHUB_MCP_LIVE_ENABLED=1
+OPSHUB_MCP_DOCKER_URL=https://docker-reader.example.internal
+OPSHUB_MCP_JENKINS_URL=https://jenkins.example.internal
+OPSHUB_MCP_PROMETHEUS_URL=https://prometheus.example.internal
+OPSHUB_MCP_KUBERNETES_URL=https://kube-api.example.internal
+OPSHUB_MCP_LIVE_BINDINGS={"42":{"provider":"docker","source":"docker","resource":"api","identity":{"container_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},"57":{"provider":"jenkins","source":"jenkins","resource":"team/build","identity":{"build_number":12}},"61":{"provider":"prometheus","source":"prometheus","resource":"HighCPU","identity":{"labels":{"alertname":"HighCPU","alertstate":"firing","instance":"api:9090"}}},"70":{"provider":"kubernetes","source":"docker","resource":"worker","identity":{"namespace":"default","pod":"worker-123","uid":"c0a80101-1234-4abc-8def-123456789abc"}}}
+```
+
+Docker uses GET inspect by full immutable container ID and verifies the name
+and ID returned. Jenkins uses a fixed job path and exact build number, with
+a narrow tree projection. Prometheus queries only the synthetic ALERTS
+instant vector with deployment-defined exact label equality matchers and
+accepts at most one response series with exactly those labels. Empty results
+are absence of a sample, not confirmed recovery. Arbitrary PromQL and
+Alertmanager live endpoints are not implemented. Kubernetes GETs one named
+Pod and checks namespace/name/UID. This is an explicit administrator association
+with an existing incident, not a native Kubernetes incident collector or
+automatic dependency discovery. It does not list namespaces/pods.
+
+For each configured provider, set either
+`OPSHUB_MCP_<PROVIDER>_USER` and `_PASSWORD` (Basic Auth), or `_TOKEN`
+(Bearer) using dedicated read-only credentials, never both.
+`_CA_FILE` optionally points to a trusted CA. For Kubernetes use a narrowly
+scoped service account/Role with get on pods and resourceNames limited to
+the intended Pod; no list/watch, exec, secrets or write verbs. For Jenkins
+grant only read access to the intended job. Docker inspect responses contain
+sensitive fields internally; use an independently enforced read-only proxy,
+never expose the raw Docker daemon or mount its socket. The response
+projection never returns environment variables, raw logs, pod specs, arbitrary
+labels or credentials. Keep provider-side permissions narrower than host trust.
+
+HTTPS with certificate verification is required. Loopback HTTP is available
+only with `OPSHUB_MCP_ALLOW_LOOPBACK_HTTP=1`, and never with connector auth.
+The client disables environment proxies and redirects, accepts only GET
+and 200 responses, rejects compressed responses, caps raw response bodies at
+1 MiB and uses 3-second network timeouts plus an 8-second elapsed streaming
+budget. This is not a strict whole-process deadline (DNS and blocking network
+operations may take longer); enforce process deadlines/concurrency at the
+host. All origins are deployment-owned, not dynamic inputs. Network egress
+allowlisting and trusted DNS are mandatory; application URL checks do not
+provide complete SSRF or DNS-rebinding protection. Do not share this stdio
+process with untrusted users. Provider secrets are independent of Django.
+
+Run unit/loopback tests:
+```sh
+python -m unittest -v opshub_mcp.test_server opshub_mcp.test_live
+```
+CI also exercises real MCP stdio discovery, PostgreSQL scope and a loopback
+HTTP fixture end-to-end. These tests do not contact real infrastructure or
+verify production TLS, network policies or provider RBAC. Internal AI client
+integration, remote transport/authentication, durable call audit, live
+Alertmanager, native Kubernetes collection and controlled mutations remain
+separate phases.

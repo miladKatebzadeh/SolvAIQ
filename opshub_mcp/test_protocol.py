@@ -113,3 +113,41 @@ class ProtocolTests(unittest.TestCase):
                         invalid = await session.call_tool('list_incidents', {'limit': 26})
                         self.assertTrue(invalid.isError)
         anyio.run(run)
+
+
+    def test_live_tool_via_real_stdio_and_http_fixture(self):
+        from http.server import ThreadingHTTPServer
+        from threading import Thread
+        from .test_live import FixtureHandler, CID, entry
+        server = ThreadingHTTPServer(('127.0.0.1', 0), FixtureHandler)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(server.shutdown)
+
+        async def run():
+            params = StdioServerParameters(command=sys.executable, args=['-m', 'opshub_mcp'],
+                cwd=str(Path(__file__).resolve().parent.parent), env={
+                    'OPSHUB_MCP_DB_DSN': os.environ['OPSHUB_MCP_DB_DSN'],
+                    'OPSHUB_MCP_ENABLED': '1', 'OPSHUB_WORKSPACE_ID': '',
+                    'OPSHUB_MCP_INCIDENT_IDS': str(self.docker),
+                    'OPSHUB_MCP_LIVE_ENABLED': '1', 'OPSHUB_MCP_ALLOW_LOOPBACK_HTTP': '1',
+                    'OPSHUB_MCP_DOCKER_URL': f'http://127.0.0.1:{server.server_port}',
+                    'OPSHUB_MCP_LIVE_BINDINGS': json.dumps({
+                        str(self.docker): entry('docker', 'api', {'container_id': CID})})})
+            with anyio.fail_after(30):
+                async with stdio_client(params) as (read, write):
+                    async with ClientSession(read, write) as session:
+                        await session.initialize()
+                        tools = (await session.list_tools()).tools
+                        self.assertEqual(len(tools), 5)
+                        live = next(t for t in tools if t.name == 'get_live_observation')
+                        self.assertTrue(live.annotations.openWorldHint)
+                        result = await session.call_tool('get_live_observation', {'incident_id': self.docker})
+                        self.assertFalse(result.isError, str(result.content))
+                        self.assertTrue(result.structuredContent['observation']['running'])
+                        self.assertNotIn('SECRET', json.dumps(result.structuredContent))
+                        denied = await session.call_tool('get_live_observation', {'incident_id': self.denied})
+                        self.assertTrue(denied.isError)
+        anyio.run(run)
