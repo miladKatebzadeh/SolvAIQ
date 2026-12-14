@@ -74,3 +74,29 @@ class RedisTransportTests(TransactionTestCase):
                     self.assertEqual(document.index_status, 'ready')
                     self.assertEqual(document.index_chunks, 2)
                     index.assert_called_once()
+
+
+    @override_settings(OPSHUB_KNOWLEDGE_BACKEND='celery', OPSHUB_PDF_ASYNC=True)
+    def test_real_pdf_dispatch_and_consumption(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.knowledge.pdf_jobs import enqueue, dispatch_pdf
+        from apps.knowledge.test_pdf_jobs import sample_pdf
+        owner = get_user_model().objects.create_superuser('pdf-redis-test', password='test-only-password')
+        with patch.dict(os.environ, {'OPSHUB_WORKSPACE_ID': ''}):
+            job = enqueue(owner, SimpleUploadedFile('runbook.pdf', sample_pdf()))
+            with start_worker(app, pool='solo', concurrency=1, perform_ping_check=False,
+                    queues=['opshub.maintenance', 'opshub.pdf'], shutdown_timeout=20):
+                dispatch_pdf.apply_async()
+                deadline = time.monotonic() + 20
+                while time.monotonic() < deadline:
+                    try:
+                        job.refresh_from_db()
+                    except OperationalError:
+                        time.sleep(0.1)
+                        continue
+                    if job.status in ('complete', 'failed'):
+                        break
+                    time.sleep(0.1)
+                self.assertEqual(job.status, 'complete', job.error)
+                self.assertIsNone(job.payload)
+                self.assertEqual(job.document.index_status, 'queued')

@@ -179,3 +179,21 @@ if OPSHUB_COLLECTOR_BACKEND == 'celery':
         'task': 'opshub.collector.cycle', 'schedule': 5.0,
         'options': {'queue': 'opshub.collector', 'expires': 10},
     }
+
+
+# Background PDF ingestion is opt-in and requires the existing knowledge queue.
+OPSHUB_PDF_ASYNC = os.getenv('OPSHUB_PDF_ASYNC', '0') == '1'
+if OPSHUB_PDF_ASYNC and (OPSHUB_KNOWLEDGE_BACKEND != 'celery' or os.getenv('OPSHUB_WORKSPACE_ID')):
+    raise RuntimeError('Background PDF ingestion requires local Celery knowledge mode.')
+CELERY_TASK_ROUTES.update({
+    'opshub.pdf.dispatch': {'queue': 'opshub.maintenance'},
+    'opshub.pdf.ingest': {'queue': 'opshub.pdf'},
+})
+if OPSHUB_PDF_ASYNC:
+    CELERY_BEAT_SCHEDULE['dispatch-pdf-ingestion'] = {
+        'task': 'opshub.pdf.dispatch', 'schedule': 5.0,
+        'options': {'queue': 'opshub.maintenance', 'expires': 15},
+    }
+# Optional JSON-only presentation cache, not a session or authorization cache.
+OPSHUB_TELEMETRY_CACHE_URL = os.getenv('OPSHUB_TELEMETRY_CACHE_URL', '').strip()
+OPSHUB_TELEMETRY_CACHE_TTL = 5

@@ -9,7 +9,8 @@ from rest_framework.exceptions import ValidationError
 
 from apps.audit.models import AuditEvent
 from apps.knowledge.document_service import archive_document, ingest_document, update_document
-from apps.knowledge.models import KnowledgeCollection, KnowledgeDocument
+from apps.knowledge.models import KnowledgeCollection, KnowledgeDocument, PDFIngestionJob
+from apps.knowledge.pdf_jobs import enabled as pdf_enabled, enqueue as enqueue_pdf
 from apps.knowledge.retrieval import retrieve_runbooks
 from apps.knowledge.serializers import KnowledgeDocumentSerializer
 from .forms import CollectionForm, DocumentForm
@@ -63,7 +64,8 @@ def knowledge(request):
         active_count=Count('documents', filter=Q(documents__archived_at__isnull=True))).order_by('name')
     return render(request, 'dashboard/knowledge.html', {'page': page, 'query': query,
         'collection': collection, 'mode': mode, 'collections': collections,
-        'params': params.urlencode(), 'retrieval_source': retrieval_source})
+        'params': params.urlencode(), 'retrieval_source': retrieval_source,
+        'pdf_jobs': PDFIngestionJob.objects.filter(owner=request.user).defer('payload')[:10]})
 
 
 @operator_view
@@ -83,6 +85,12 @@ def document_create(request):
     if request.method == 'POST' and form.is_valid():
         data = form.cleaned_data
         try:
+            upload = data.get('file')
+            if pdf_enabled() and upload and upload.name.lower().endswith('.pdf'):
+                job = enqueue_pdf(request.user, upload, collection=data['collection'],
+                    title=data['title'], source=data['source'])
+                messages.success(request, 'PDF ingestion queued.')
+                return redirect('dashboard:pdf_job', pk=job.pk)
             document, updated, count = ingest_document(data, data.get('file'),
                 actor=request.user.get_username(), collection_id=data['collection'].pk if data['collection'] else None)
         except ValidationError as exc:
@@ -155,3 +163,12 @@ def collection_form(request, pk=None):
     return render(request, 'dashboard/document_form.html', {'form': form,
         'heading': 'Edit collection' if instance else 'New collection'},
         status=400 if request.method == 'POST' else 200)
+
+
+@operator_view
+@require_safe
+def pdf_job(request, pk):
+    _permission(request, 'add_knowledgedocument')
+    _permission(request, 'change_knowledgedocument')
+    job = get_object_or_404(PDFIngestionJob.objects.defer('payload'), pk=pk, owner=request.user)
+    return render(request, 'dashboard/pdf_job.html', {'job': job})

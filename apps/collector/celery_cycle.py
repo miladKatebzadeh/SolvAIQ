@@ -86,5 +86,7 @@ def collect_cycle():
         CollectorCycle.objects.filter(pk=1).update(last_finished=finished,
             next_due=finished + timedelta(seconds=collector.scrape_interval()),
             status='partial' if failed else 'finished', failed_steps=failed)
+        from apps.dashboard.telemetry_cache import invalidate
+        invalidate()
         # "finished" means the cycle returned, NOT that every source is healthy.
         # SourceHeartbeat remains authoritative. Never call monitor_incident_daemon.

@@ -160,3 +160,90 @@ before rollback. Do not downgrade the schema/code while versioned vectors exist.
 CI exercises the queue with mocked Chroma, real Redis transport, and a real
 PostgreSQL cross-session lock. End-to-end checks against real infrastructure,
 Chroma embedding models, concurrent load and worker termination remain necessary.
+
+
+## Phase 3: one-command private development stack
+
+Use the new root Compose file, not the old single-container Jenkins deployment.
+It provisions PostgreSQL, durable Redis broker, separate bounded Redis cache,
+one migration service, Gunicorn, five dedicated workers, one Beat and
+password-protected Flower. It does not provision Ollama, ChromaDB, Jenkins,
+Prometheus, Alertmanager, Docker API or Langfuse. Configure those reachable
+external services beforehand. No Docker socket is mounted; Docker data requires
+a separately secured, read-only API proxy configured by the operator.
+
+Start from the repository root:
+```sh
+cp deployments/celery/runtime.env.example .env.runtime
+chmod 600 .env.runtime
+```
+Replace all credential placeholders. Generate the Django key, API key and DB
+and Flower passwords using `python -c "import secrets; print(secrets.token_urlsafe(48))"`
+(each value independently); generate the Fernet key using
+`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
+For an existing database, retain the original credential key and signing key
+where required, and arrange backup/restore into the new database before cutover.
+Do not commit runtime secrets. The example uses local HTTP DEBUG mode only.
+Set reachable URLs (localhost inside containers means the container itself).
+The new image excludes env files and runs as an unprivileged user.
+The legacy root Dockerfile and Jenkins deployment are not migrated.
+
+```sh
+docker compose --env-file .env.runtime up -d --build
+docker compose --env-file .env.runtime ps
+docker compose --env-file .env.runtime logs migrate
+docker compose --env-file .env.runtime exec web python manage.py createsuperuser
+```
+Open http://127.0.0.1:8000/ui/ and http://127.0.0.1:5555/ (Flower Basic Auth).
+Only loopback ports are published. Redis and Postgres have no host port.
+This is a private local evaluation stack, NOT a hardened production deployment:
+Redis is unauthenticated on its container network, Flower is a privileged admin
+surface, and the legacy API/executor still require security hardening.
+For remote/production deployment use private authenticated/TLS broker, TLS
+ingress, secrets manager, network policies, backup and monitoring. Never run
+multiple Beat instances or the old collectors/workers in parallel.
+
+Readiness /readyz/ checks SQL and Redis broker only; it is not an integration
+health or worker-liveness guarantee. Flower shows worker events and task state,
+not durable reports. The short-lived telemetry presentation cache stores JSON
+only, uses its own Redis instance with 64 MB eviction, expires after five
+seconds, and is invalidated after completed scheduled collection cycles.
+During cache errors the view queries SQL. A short stale interval is possible
+after incident edits or concurrent refresh. No permissions, credentials,
+sessions or RAG results are cached. Use a dedicated cache per installation.
+
+### PDF worker
+OPSHUB_PDF_ASYNC=1 enables PDF upload from the local Django console with existing
+knowledge permissions. A durable SQL job stores up to 25 MB of bytes, one active
+upload per user. PDF parser rejects encrypted files, limits pages to 500 and
+extracted text to 25 MB; no OCR. Parsing is isolated in its own prefork worker
+with 150/180-second soft/hard limits, a 210-second lease, three attempts for
+recoverable timeout/crash, and a 768 MB Compose memory limit. Redis carries only
+the job ID and token. Completion clears bytes and atomically persists the runbook
+and index queue state; permanent failures clear bytes too. Existing REST API
+PDF uploads remain synchronous to preserve response compatibility. Keep SQL
+storage and backups private; clearing a row is not cryptographic erasure.
+Queued files persist during broker outages; drain jobs before disabling mode.
+Do not expose the stack to untrusted users.
+
+### Offline vector maintenance
+Preview first:
+```sh
+python manage.py prune_knowledge_vectors --limit 10000
+```
+To apply, back up SQL and Chroma, stop all web writers, Beat and workers,
+resolve any running index/PDF rows, then explicitly run:
+```sh
+python manage.py prune_knowledge_vectors --apply --confirm-offline --limit 10000
+```
+With Compose stopped, use `docker compose --env-file .env.runtime run --rm --no-deps web python manage.py prune_knowledge_vectors ...`
+while postgres and Chroma remain reachable. Only recognized stale vector IDs are
+deleted, in bounded batches; current revision IDs and unknown formats are retained.
+The command scans a bounded prefix, so results are not necessarily a complete
+collection assessment. It cannot independently verify that external writers
+are stopped. Never run apply against a live shared vector store.
+
+CI covers PDF parsing with a generated text PDF, queue state/permission tests,
+Redis transport, PostgreSQL transaction tests, prune preview/apply, cache
+fallback, and Compose config validation. Full image build/startup and real
+external integration/load tests are separate deployment acceptance steps.

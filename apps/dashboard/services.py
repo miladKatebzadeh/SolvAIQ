@@ -14,6 +14,11 @@ SOURCES = (
 
 
 def telemetry_snapshot():
+    from .telemetry_cache import snapshot
+    return snapshot(_telemetry_snapshot)
+
+
+def _telemetry_snapshot():
     cutoff = telemetry_cutoff()
     stamps = dict(SourceHeartbeat.objects.values_list('source', 'last_success'))
     sources = []
