@@ -25,6 +25,7 @@ class Command(BaseCommand):
         parser.add_argument('--k', type=int, default=5)
         parser.add_argument('--repeats', type=int, default=1)
         parser.add_argument('--include-vector', action='store_true')
+        parser.add_argument('--expand', action='store_true', help='Compare BM25 with bilingual query expansion.')
         parser.add_argument('--rerank', action='store_true', help='Compare BM25 with local cross-encoder.')
         parser.add_argument('--indexed', action='store_true', help='Use PostgreSQL GIN candidates for BM25.')
 
@@ -52,7 +53,7 @@ class Command(BaseCommand):
                 except ValueError:
                     raise EvaluationError('Configure a local reranker model directory.') from None
             report = evaluate(cases, retrieve_runbooks, k=options['k'],
-                repeats=options['repeats'], use_vector=options['include_vector'], indexed=options['indexed'], rerank=options['rerank'])
+                repeats=options['repeats'], use_vector=options['include_vector'], indexed=options['indexed'], rerank=options['rerank'], expand=options['expand'])
             changed = before != label_snapshot(ids)
         except (OSError, EvaluationError):
             raise CommandError('Invalid evaluation input or unavailable labels. See docs/ADVANCED_RAG.md.') from None

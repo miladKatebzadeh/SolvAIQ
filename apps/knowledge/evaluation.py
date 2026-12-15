@@ -122,7 +122,7 @@ def summary(rows, mode):
         'source_counts': dict(sorted(sources.items()))}
 
 
-def evaluate(cases, retrieve, *, k=5, repeats=1, use_vector=False, indexed=False, rerank=False):
+def evaluate(cases, retrieve, *, k=5, repeats=1, use_vector=False, indexed=False, rerank=False, expand=False):
     if type(k) is not int or not 1 <= k <= MAX_K or type(repeats) is not int or not 1 <= repeats <= 5:
         raise EvaluationError('k must be 1–25 and repeats 1–5.')
     if type(use_vector) is not bool:
@@ -131,7 +131,9 @@ def evaluate(cases, retrieve, *, k=5, repeats=1, use_vector=False, indexed=False
         raise EvaluationError('Invalid indexed mode.')
     if type(rerank) is not bool:
         raise EvaluationError('Invalid rerank mode.')
-    modes = (*MODES, 'cross_encoder') if rerank else MODES
+    if type(expand) is not bool:
+        raise EvaluationError('Invalid expansion mode.')
+    modes = MODES + (('cross_encoder',) if rerank else ()) + (('expanded',) if expand else ())
     rows = []
     for case_no, case in enumerate(cases):
         row = {'id': case['id'], 'incident_family': case['incident_family'],
@@ -146,7 +148,7 @@ def evaluate(cases, retrieve, *, k=5, repeats=1, use_vector=False, indexed=False
                 try:
                     result = retrieve(case['query'], incident_family=case['incident_family'],
                         limit=2*k, advanced=mode != 'legacy', use_vector=use_vector,
-                        lexical_index=indexed and mode != 'legacy', rerank_enabled=mode == 'cross_encoder')
+                        lexical_index=indexed and mode != 'legacy', rerank_enabled=mode == 'cross_encoder', expansion_enabled=mode == 'expanded')
                     elapsed = (perf_counter()-start)*1000
                     if not isinstance(result, dict) or result.get('source') not in SOURCES:
                         raise EvaluationError('Invalid retrieval result.')
@@ -155,6 +157,8 @@ def evaluate(cases, retrieve, *, k=5, repeats=1, use_vector=False, indexed=False
                         status = result.get('reranking', {}).get('status')
                         if status != ('applied' if ranking else 'no_candidates'):
                             raise EvaluationError('Reranking unavailable; no fallback scores accepted.')
+                    if mode == 'expanded' and result.get('query_expansion', {}).get('status') not in ('applied', 'unchanged', 'skipped'):
+                        raise EvaluationError('Expansion metadata missing.')
                     runs[mode].append((ranking, round(elapsed, 3), result['source']))
                 except Exception:
                     # No exception body or query text in evaluation output.
@@ -193,5 +197,16 @@ def evaluate(cases, retrieve, *, k=5, repeats=1, use_vector=False, indexed=False
             if positive_pairs else None for metric in METRICS}
         report['cross_encoder_minus_bm25']['negative_abstention_rate'] = round(fmean(
             int(r['cross_encoder']['metrics']['abstained'])-int(r['bm25']['metrics']['abstained'])
+            for r in negative_pairs), 6) if negative_pairs else None
+    if expand:
+        pairs = [r for r in rows if r['bm25']['status'] == r['expanded']['status'] == 'ok']
+        positive_pairs = [r for r in pairs if r['relevant_documents']]
+        negative_pairs = [r for r in pairs if not r['relevant_documents']]
+        report['expanded_paired_cases'] = len(pairs)
+        report['expanded_minus_bm25'] = {metric: round(fmean(
+            r['expanded']['metrics'][metric]-r['bm25']['metrics'][metric] for r in positive_pairs), 6)
+            if positive_pairs else None for metric in METRICS}
+        report['expanded_minus_bm25']['negative_abstention_rate'] = round(fmean(
+            int(r['expanded']['metrics']['abstained'])-int(r['bm25']['metrics']['abstained'])
             for r in negative_pairs), 6) if negative_pairs else None
     return report
