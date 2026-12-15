@@ -12,7 +12,7 @@ from apps.audit.models import AuditEvent
 from .models import RemediationDispatch, RemediationPreflight, IsolatedRun
 from . import remediation_rehearsal as rehearsal, remediation_preflight as preflight
 from . import remediation_gateway as gateway
-from . import recovery
+from . import recovery, remediation_stop
 from .remediation_provider import ProviderError
 from .workflow import WorkflowConflict, _move, _record, S
 
@@ -27,6 +27,9 @@ def available():
 def _context(plan,now):
     if not available():
         raise PermissionDenied
+    epoch=remediation_stop.active_epoch()
+    if epoch is None:
+        raise WorkflowConflict('Secure remediation is stopped.')
     row,approver,target,inspection_ep,revision=preflight._context(plan,now)
     owner=rehearsal._fresh_user(plan.owner_id)
     if (owner is None or not owner.has_perm('dashboard.run_remediationdispatch')
@@ -61,7 +64,7 @@ def _context(plan,now):
         raise WorkflowConflict(str(exc)) from None
     if ep.url==inspection_ep.url or ep.token==inspection_ep.token:
         raise WorkflowConflict('A separate dedicated gateway origin and credential are required.')
-    binding={'version':1,'mode':'live_restart','plan':plan.pk,'digest':plan.digest,
+    binding={'version':2,'epoch':epoch,'mode':'live_restart','plan':plan.pk,'digest':plan.digest,
         'preflight':check.pk,'preflight_revision':check.revision,'observation':obs,
         'preflight_expires':check.expires_at.isoformat(),'target':target,
         'reviewer':str(approver.pk),'gateway':ep.url,'gateway_ca':ep.ca_file}
@@ -116,6 +119,8 @@ def _audit(plan,actor,action,row):
 def grant(actor,plan_id,expected_revision):
     if not available() or not actor.is_authenticated:
         raise PermissionDenied
+    if remediation_stop.active_epoch(lock=True) is None:
+        raise WorkflowConflict('Secure remediation is stopped.')
     plan=rehearsal._locked(plan_id)
     now=timezone.now()
     check,approver,owner,target,ep,binding=_context(plan,now)
@@ -139,6 +144,8 @@ def dispatch(actor,plan_id,expected_revision):
         raise PermissionDenied
     try:
         with transaction.atomic(durable=True):
+            if remediation_stop.active_epoch(lock=True) is None:
+                raise WorkflowConflict('Secure remediation is stopped.')
             plan=rehearsal._locked(plan_id)
             if actor.pk!=plan.owner_id:
                 raise PermissionDenied
@@ -160,7 +167,7 @@ def dispatch(actor,plan_id,expected_revision):
             # for this plan. This transition is not an execution or recovery claim.
             _move(plan,S.MANUAL,owner,'Live restart request claimed; provider outcome not yet known.')
             _audit(plan,owner,'remediation_live_claimed',row)
-            envelope={'version':1,'request_id':str(row.request_id),'target':target,
+            envelope={'version':2,'epoch':binding['epoch'],'request_id':str(row.request_id),'target':target,
                 'expected_observation':check.observation,'expires_at':row.expires_at.isoformat()}
     except IntegrityError:
         raise WorkflowConflict('A concurrent or previous target claim prevents dispatch.') from None
@@ -168,7 +175,8 @@ def dispatch(actor,plan_id,expected_revision):
     # The gateway must atomically enforce its own deadline, idempotency, stop
     # control and live target preconditions before attempting the restart.
     outcome='unknown'
-    if available() and timezone.now()<row.expires_at:
+    if (available() and timezone.now()<row.expires_at
+            and remediation_stop.active_epoch()==envelope['epoch']):
         outcome=gateway.submit(ep,envelope)
     with transaction.atomic(durable=True):
         plan=rehearsal._locked(plan_id)

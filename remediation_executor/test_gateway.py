@@ -38,16 +38,17 @@ class GatewayTests(unittest.TestCase):
         Ledger.initialize(self.path)
         self.clock = datetime(2026, 1, 1, tzinfo=timezone.utc)
         self.enabled = True
+        self.epoch = str(uuid.uuid4())
         self.provider = Mock()
         self.provider.inspect.return_value = copy.deepcopy(INSPECT)
         self.app = self.new_app()
-        self.payload = {"version": 1, "request_id": str(uuid.uuid4()),
+        self.payload = {"version": 2, "epoch": self.epoch, "request_id": str(uuid.uuid4()),
                         "target": copy.deepcopy(TARGET), "expected_observation": copy.deepcopy(OBS),
                         "expires_at": (self.clock + timedelta(seconds=20)).isoformat()}
 
     def new_app(self):
         return Gateway(token=TOKEN, targets=[TARGET], ledger=Ledger(self.path),
-                       provider=self.provider, enabled=lambda: self.enabled,
+                       provider=self.provider, enabled_epoch=lambda: self.epoch if self.enabled else None,
                        clock=lambda: self.clock)
 
     def call(self, payload=None, app=None, raw=None, **changes):
@@ -115,6 +116,25 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(self.call()[0], 409)
         self.provider.restart.assert_not_called()
         self.assertEqual(self.state(), [("rejected",)])
+
+    def test_epoch_rotation_and_legacy_envelope_rejected(self):
+        old = copy.deepcopy(self.payload)
+        self.epoch = str(uuid.uuid4())
+        self.assertEqual(self.call(old)[0], 503)
+        legacy = copy.deepcopy(old)
+        legacy.pop("epoch")
+        legacy["version"] = 1
+        self.assertEqual(self.call(legacy)[0], 400)
+        self.provider.inspect.assert_not_called()
+        self.payload["epoch"] = self.epoch
+
+        def inspect(_):
+            self.epoch = str(uuid.uuid4())
+            return copy.deepcopy(INSPECT)
+
+        self.provider.inspect.side_effect = inspect
+        self.assertEqual(self.call()[0], 409)
+        self.provider.restart.assert_not_called()
 
     def test_state_drift(self):
         self.provider.inspect.return_value["State"]["StartedAt"] = "2026-01-01T00:00:01Z"
