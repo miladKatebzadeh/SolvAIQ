@@ -255,3 +255,15 @@ class ControlledConfigChange(models.Model):
             ('review_configrollback', 'Can independently grant a configuration change or restore'),
             ('verify_configrollback', 'Can independently verify a configuration restore'),
         ]
+
+
+class HealingAssessment(models.Model):
+    """Latest advisory evaluation; audit retains material decision changes."""
+    incident = models.OneToOneField('incidents.Incident', on_delete=models.PROTECT, related_name='healing_assessment')
+    snapshot = models.JSONField(default=dict)
+    decision = models.CharField(max_length=24)
+    digest = models.CharField(max_length=64)
+    evaluated_at = models.DateTimeField()
+
+    class Meta:
+        permissions = [('view_healing_policy', 'Can view self-healing policy assessments')]

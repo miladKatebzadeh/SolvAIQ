@@ -153,3 +153,9 @@ def verify_workflow_recovery():
     count = verify_due()
     sweep()
     return count
+
+
+@shared_task(name='opshub.workflow.healing_assess', ignore_result=True, soft_time_limit=40, time_limit=50)
+def assess_healing_policy():
+    from .healing_policy import sweep
+    return sweep()
