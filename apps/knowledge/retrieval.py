@@ -1,7 +1,11 @@
 import logging
 import re
 
-from django.db.models import Q
+from django.conf import settings
+from django.db.models import Q, Case, When, Value, IntegerField
+from django.db.models.functions import Length
+
+from apps.knowledge import bm25
 
 from apps.knowledge.chroma import get_chroma_collection
 from apps.knowledge.ingestion import chunk_markdown, parse_front_matter
@@ -180,21 +184,34 @@ def _chroma_candidates(collection, query, incident_family, limit):
         return []
 
 
-def _postgres_candidates(query, limit=80):
-    terms = _query_terms(query)
+def _postgres_candidates(query, limit=80, *, advanced=False):
+    terms = bm25.query_weights(query, _STOPWORDS, _SYNONYMS) if advanced else _query_terms(query)
     if not terms:
         return []
 
     condition = Q()
-    for word in sorted(terms, key=len, reverse=True)[:16]:
+    words = sorted(terms, key=lambda word: (-len(word), word))[:16]
+    if advanced:
+        words = sorted(terms, key=lambda word: (-terms[word], -len(word), word))[:16]
+    for word in words:
         condition |= Q(title__icontains=word) | Q(content__icontains=word)
 
     rows = (
         KnowledgeDocument.objects
         .filter(archived_at__isnull=True, collection__archived_at__isnull=True)
         .filter(condition)
-        .order_by("-updated_at")[:limit]
     )
+    if advanced:
+        # Bound SQL materialization and prefer matching documents over recency.
+        # Large documents remain available via valid Chroma chunks.
+        rows = rows.annotate(_length=Length("content")).filter(_length__lte=262144)
+        score = Value(0, output_field=IntegerField())
+        for word in words:
+            score = score + Case(When(title__icontains=word, then=Value(3)),
+                When(content__icontains=word, then=Value(1)), default=Value(0), output_field=IntegerField())
+        rows = rows.annotate(_prefilter=score).order_by("-_prefilter", "-updated_at", "pk")[:limit]
+    else:
+        rows = rows.order_by("-updated_at")[:limit]
     candidates = []
     for row in rows:
         metadata = row.metadata if isinstance(row.metadata, dict) else {}
@@ -203,9 +220,12 @@ def _postgres_candidates(query, limit=80):
         except ValueError:
             logger.warning("Skipping front matter parsing for legacy document %s", row.pk, exc_info=True)
             front_matter, body = {}, row.content
-        metadata = {**metadata, **front_matter}
+        metadata = {**front_matter, **metadata} if advanced else {**metadata, **front_matter}
         display_title = str(metadata.get("title") or row.title)
+        if advanced:
+            display_title = display_title[:240]
         chunks = chunk_markdown(body)
+        doc_candidates = []
         for index, chunk in enumerate(chunks):
             prefix = [
                 f"Title: {display_title}",
@@ -214,7 +234,7 @@ def _postgres_candidates(query, limit=80):
                 f"Keywords: {', '.join(metadata.get('keywords', [])) if isinstance(metadata.get('keywords'), list) else metadata.get('keywords', '')}",
             ]
             text = "\n".join(item for item in prefix if item.strip()) + "\n\n" + chunk
-            candidates.append({
+            doc_candidates.append({
                 "text": text,
                 "title": display_title,
                 "document_id": row.pk,
@@ -224,11 +244,19 @@ def _postgres_candidates(query, limit=80):
                 "keywords": " ".join(str(item) for item in metadata.get("keywords", []))
                     if isinstance(metadata.get("keywords"), list)
                     else str(metadata.get("keywords") or ""),
-                "heading_path": "",
+                "heading_path": " / ".join(line.strip() for line in chunk.splitlines() if line.lstrip().startswith("#"))[:1000] if advanced else "",
                 "distance": None,
                 "retrieval_source": "postgres",
                 "_id": f"pg:{row.pk}:{index}",
             })
+        if advanced:
+            def pre_score(item):
+                fields = bm25.tokenize(item["text"], _STOPWORDS)
+                return sum(terms.get(term, 0) for term in set(fields))
+            doc_candidates = [item for item in doc_candidates if len(item["text"]) <= bm25.MAX_TEXT]
+            doc_candidates.sort(key=lambda item: (-pre_score(item), item["chunk"]))
+            doc_candidates = doc_candidates[:8]
+        candidates.extend(doc_candidates)
     return candidates
 
 
@@ -258,18 +286,31 @@ def _score_candidate(candidate, query_terms, incident_family):
 
 def retrieve_runbooks(query, incident_family=None, limit=3):
     """Hybrid metadata-aware retrieval with a lexical relevance gate."""
+    advanced = settings.OPSHUB_RAG_BM25_ENABLED
     limit = max(1, int(limit))
-    query_terms = _query_terms(query)
+    if advanced:
+        limit = min(limit, 50)
+        query = str(query or "")[:bm25.MAX_QUERY_CHARS]
+    query_terms = bm25.query_weights(query, _STOPWORDS, _SYNONYMS) if advanced else _query_terms(query)
     if not query_terms:
         return {
             "results": [],
             "source": "none",
             "candidate_count": 0,
             "filters": [],
+            **({"ranking": {"algorithm": "bm25_rrf_v1", "idf_scope": "candidate_pool",
+                "vector_weight": 0.4, "lexical_weight": 0.6, "rrf_k": bm25.RRF_K}} if advanced else {}),
         }
 
     chroma_candidates = []
-    collection = get_chroma_collection()
+    if advanced:
+        try:
+            collection = get_chroma_collection()
+        except Exception:
+            logger.warning("Chroma unavailable; using bounded SQL lexical retrieval.")
+            collection = None
+    else:
+        collection = get_chroma_collection()
     if collection is not None:
         chroma_candidates = _chroma_candidates(collection, query, incident_family, limit)
 
@@ -289,7 +330,42 @@ def retrieve_runbooks(query, incident_family=None, limit=3):
                 return not item.get('index_revision')
             return state == 'ready' and str(revision) == item.get('index_revision')
         chroma_candidates = [item for item in chroma_candidates if valid_revision(item)]
-    postgres_candidates = _postgres_candidates(query)
+    postgres_candidates = _postgres_candidates(query, advanced=True) if advanced else _postgres_candidates(query)
+    if advanced:
+        candidates = bm25.rank_candidates(chroma_candidates, postgres_candidates, query_terms,
+            _STOPWORDS, lambda item: _family_match(item, incident_family))
+    else:
+        candidates = _legacy_rank(chroma_candidates, postgres_candidates, query_terms, incident_family)
+
+    selected = []
+    per_document = {}
+    for item in candidates:
+        document_id = item.get("document_id")
+        document_key = document_id if document_id is not None else item["_id"]
+        if per_document.get(document_key, 0) >= 2:
+            continue
+        per_document[document_key] = per_document.get(document_key, 0) + 1
+        result = {key: item.get(key) for key in ("text", "title", "document_id", "chunk",
+            "section", "component", "distance", "lexical_score", "relevance_score", "matched_terms", "retrieval_source")}
+        if advanced:
+            result.update(retrieval_channels=item["retrieval_channels"], lexical_rank=item["lexical_rank"],
+                vector_rank=item["vector_rank"])
+        selected.append(result)
+        if len(selected) >= limit:
+            break
+    selected_sources = {channel for item in selected for channel in item.get("retrieval_channels", [item["retrieval_source"]])}
+    source = "hybrid" if selected_sources == {"chroma", "postgres"} else (
+        "chroma" if selected_sources == {"chroma"} else "postgres_fallback" if selected_sources == {"postgres"} else "none")
+    family_config = _FAMILY_METADATA.get(str(incident_family or "").lower(), {})
+    response = {"results": selected, "source": source, "candidate_count": len(candidates),
+        "filters": {key: list(family_config.get(key, ())) for key in ("section", "component")}}
+    if advanced:
+        response["ranking"] = {"algorithm": "bm25_rrf_v1", "idf_scope": "candidate_pool",
+            "vector_weight": 0.4, "lexical_weight": 0.6, "rrf_k": bm25.RRF_K}
+    return response
+
+
+def _legacy_rank(chroma_candidates, postgres_candidates, query_terms, incident_family):
     candidates = []
     seen = set()
     for candidate in [*chroma_candidates, *postgres_candidates]:
@@ -338,48 +414,4 @@ def retrieve_runbooks(query, incident_family=None, limit=3):
         reverse=True,
     )
 
-    selected = []
-    per_document = {}
-    for item in candidates:
-        document_id = item.get("document_id")
-        document_key = document_id if document_id is not None else item["_id"]
-        if per_document.get(document_key, 0) >= 2:
-            continue
-        per_document[document_key] = per_document.get(document_key, 0) + 1
-        selected.append({
-            "text": item["text"],
-            "title": item["title"],
-            "document_id": item.get("document_id"),
-            "chunk": item.get("chunk"),
-            "section": item.get("section"),
-            "component": item.get("component"),
-            "distance": item.get("distance"),
-            "lexical_score": item.get("lexical_score"),
-            "relevance_score": item.get("relevance_score"),
-            "matched_terms": item.get("matched_terms", []),
-            "retrieval_source": item.get("retrieval_source"),
-        })
-        if len(selected) >= limit:
-            break
-
-    selected_sources = {item["retrieval_source"] for item in selected}
-    if selected_sources == {"chroma", "postgres"}:
-        source = "hybrid"
-    elif selected_sources == {"chroma"}:
-        source = "chroma"
-    elif selected_sources == {"postgres"}:
-        source = "postgres_fallback"
-    else:
-        source = "none"
-
-    family_config = _FAMILY_METADATA.get(str(incident_family or "").lower(), {})
-    filters = {
-        "section": list(family_config.get("section", ())),
-        "component": list(family_config.get("component", ())),
-    }
-    return {
-        "results": selected,
-        "source": source,
-        "candidate_count": len(candidates),
-        "filters": filters,
-    }
+    return candidates

@@ -228,3 +228,6 @@ OPSHUB_DIAGNOSTIC_MCP_ENABLED = os.getenv('OPSHUB_DIAGNOSTIC_MCP_ENABLED', '0') 
 if OPSHUB_DIAGNOSTIC_MCP_ENABLED and (
         not OPSHUB_CONTROLLED_WORKFLOW_ENABLED or not OPSHUB_DJANGO_UI_ENABLED or os.getenv('OPSHUB_WORKSPACE_ID')):
     raise RuntimeError('MCP diagnostic evidence requires the local controlled Django workflow.')
+
+# Opt-in bounded candidate-pool BM25 + reciprocal-rank fusion.
+OPSHUB_RAG_BM25_ENABLED = os.getenv('OPSHUB_RAG_BM25_ENABLED', '0') == '1'
