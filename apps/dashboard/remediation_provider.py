@@ -103,7 +103,8 @@ def inspect(ep,target):
         restarting=state['Restarting']
         if (status not in STATES or any(type(v) is not bool for v in (running,paused,restarting))
                 or status not in ('running','exited')
-                or paused or restarting or running!=(status=='running')):
+                or paused or restarting or state['OOMKilled'] is not False
+                or running!=(status=='running')):
             raise ValueError
         count=data['RestartCount']
         if type(count) is not int or not 0<=count<2**31:

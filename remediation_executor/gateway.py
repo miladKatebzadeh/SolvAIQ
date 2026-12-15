@@ -97,7 +97,8 @@ def project(data, target):
             or labels["com.opshub.remediation"] != "enabled"):
         raise ValueError("label drift")
     state = data["State"]
-    if state["Paused"] is not False or state["Restarting"] is not False:
+    if (state["Paused"] is not False or state["Restarting"] is not False
+            or state["OOMKilled"] is not False):
         raise ValueError("ineligible state")
     health = state.get("Health")
     result = {"status": state["Status"], "running": state["Running"],
@@ -192,7 +193,10 @@ class Gateway:
             return 403, {}
         if self.enabled_epoch() != envelope["epoch"]:
             return 503, {}
-        if not self.ledger.claim(envelope, self.clock()):
+        current = self.clock()
+        if current >= deadline:
+            return 503, {}
+        if not self.ledger.claim(envelope, current):
             return 409, {}
         rid = envelope["request_id"]
         status = "rejected"
