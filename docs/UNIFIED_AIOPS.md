@@ -60,3 +60,161 @@ feature flags, predictive expiry/config, redaction and read-only behavior
 on SQLite and PostgreSQL. No production throughput or alert quality
 claims. Next phase: durable idempotent signal lifecycle and explicitly
 gated ML-to-Incident integration with independent review.
+
+
+## 10.2 — durable, explicitly reviewed ML advisories
+
+Apply the incidents migration (0003_ml_signal_record). Local controlled
+workflow and Django UI required; set OPSHUB_ML_INCIDENT_ENABLED=1.
+Statistical collection must be enabled to capture new signals. The feature
+defaults off and never schedules promotion. No new package or service.
+Run from a trusted local shell with the same runtime configuration:
+
+```sh
+python manage.py migrate
+python manage.py manage_ml_signals capture --resource web
+python manage.py manage_ml_signals list --resource web
+python manage.py manage_ml_signals review SIGNAL_SHA256 --promote
+# Or dismiss (including an expired pending signal):
+python manage.py manage_ml_signals review SIGNAL_SHA256 --dismiss
+python manage.py manage_ml_signals close INCIDENT_ID --confirm
+```
+
+Capture stores only the positive typed ML snapshots produced by 10.1,
+not historical incident events, logs or histories. Stable primary keys
+make repeated capture idempotent; conflicting content for an existing ID
+is rejected. Pending/promoted/dismissed decisions are constrained in SQL.
+Expiry is derived at read time for pending records; no expiry background
+task. The list is bounded to 100 latest records. Capture is bounded by
+the preview's fleet limit. There is no automatic retention or cleanup
+yet; monitor database growth and design an explicit retention policy.
+
+Promotion requires an explicit operator action on one captured ID, a
+matching current producer snapshot and configuration, current fleet
+heartbeat, unique running DockerMetric, unchanged restart count and
+nonexpired observation. PostgreSQL locks metric, heartbeat and baseline
+in normal collector write order, plus signal and incident rows. SQLite
+is supported for single-writer local testing, not concurrent production
+review. The collector still lacks a full DockerMetric container ID
+binding; this remains a bounded verification of persisted observations,
+not a live provider check. Prediction and detection use separate advisory
+fingerprints per exact resource and container lifetime; drift is recorded
+but not promotable. Duplicate decisions return the original result, and
+additional reviewed observations link to the same open advisory without
+incrementing occurrence count or overwriting operator state. Closed
+advisories never automatically reopen (even new signals of the same
+lifetime/category); a new container lifetime uses a new identity.
+No normal incident is overwritten. Advisories are low severity and
+explicitly not confirmed failures. Closure is administrative, not proof
+of recovery. Existing workflow proposal eligibility rejects ML advisories
+even if the feature flag is later turned off. No model, automatic
+remediation, provider mutation, notifications or new HTTP endpoint.
+
+Shell access is the authority for this increment; the fixed event actor
+local-signal-operator is not an authenticated individual identity.
+Use OS audit controls; do not expose the commands to model/tool execution.
+A later authenticated UI review can add individual attribution. Snapshot
+rows are protected from accidental incident deletion; they are not
+cryptographically immutable against privileged DB writers. No production
+deployment or quality measurement. Next: read-only correlation across
+typed observations with independent evidence and explicit provenance.
+
+
+## 10.3 — typed temporal and dependency correlation
+
+Read-only local operator command requiring the enabled controlled ML review
+configuration from 10.2. No new migration, dependency, schedule or write.
+Choose exactly one anchor: actual created/occurrence/reopened incident event,
+or a captured pending/promoted ML signal. Dismissed and invalid snapshots
+cannot anchor or contribute. ML advisory events are excluded using both
+the metadata marker and durable relation to avoid counting a promotion
+as independent observed evidence.
+
+```sh
+python manage.py correlate_signals --event-id 123 --seconds 300
+python manage.py correlate_signals --signal-id SIGNAL_SHA256 --seconds 300
+python manage.py correlate_signals --event-id 123 --include-dependencies
+```
+
+Use exact source/resource identity. The inclusive lookback ends at the
+anchor's observation time (database recording time for incident events);
+later observations are excluded, even if currently visible. Simultaneous
+observations may match, but do not establish ordering or causation.
+The default scope is the same resource. With --include-dependencies and
+the existing enabled declared graph, walk outgoing depends_on paths only,
+max two hops and 12 nodes including the root. No reverse traversal,
+fuzzy identities or inferred links. Return current graph mapping status,
+paths and fanout truncation. Unmapped roots retain same-resource results.
+
+Per resource examine at most 10 event and 10 captured ML rows plus one
+sentinel per channel; deterministic time/ID ordering, independent caps
+and explicit truncation/skipped counts. Exclude the anchor itself. The
+same ML lifetime/observation group identifies multiple detector channels
+from one sample, not independent evidence. For ML anchors exclude other
+lifetimes of the same resource; event records have no reliable container
+lifetime binding. Each group reports event count, signal count and distinct
+ML observation count, not confidence or an aggregate risk score.
+Preserve event/signal provenance and time lag; no log bodies, arbitrary
+snapshot values, raw model scores or incident text in the report. Validate
+v1 identity and projected metadata against the row, not a cryptographic
+signature or full detector recomputation.
+
+This is retrospective association of stored signals, not live health.
+Expired historical ML can be relevant historically; mark it explicitly.
+Use the review state and declared graph at analysis time, not a reconstructed
+point-in-time graph or review history. Capture after the anchor is allowed
+for an earlier observation, but capture cannot be in the future relative
+to analysis. No unpersisted producer outputs are collected. Results from
+separate queries are not an atomic snapshot. Database scans may exceed
+row caps. No automatic grouping into new incidents, notification,
+suppression, scoring, diagnosis or remediation. No claim of causal
+inference, production accuracy or performance. Next: advisory incident
+prioritization using explicit policy, not learned causal confidence.
+
+
+## 10.4 — explainable incident prioritization
+
+Local read-only triage preview using the 10.2 feature/configuration gate.
+No schema migration, scheduler, package, model, state change or API.
+```sh
+python manage.py prioritize_incidents
+python manage.py prioritize_incidents --source docker --resource api
+python manage.py prioritize_incidents --include-dependencies
+```
+
+Versioned policy incident_triage_v1 assigns base points critical=76,
+high=51, medium=26, low=1. Within that severity tier only, add:
+- 6 for a valid ledger update in the last five minutes.
+- 2 per additional recorded lifetime occurrence, capped at 6.
+- 6 for any current, captured, non-dismissed detector signal matching the
+  fresh producer snapshot on the exact Docker resource (not proof of the
+  incident cause or container lifetime; pending is not reviewed evidence).
+- 2 per distinct declared upstream resource with an actual incident event
+  within five minutes of analysis, capped at 6. This optional context
+  requires an eligible recent event anchor and enabled dependency graph.
+
+Total 1–100, maximum secondary 24; no lower severity outranks a higher
+severity. These are policy points, not confidence percentages. Scores are
+not trained, calibrated or a severity change. Old critical incidents retain
+precedence; old ledger updates do not prove continuing failure. Prediction
+and drift may appear as separate ML context but add no detector points.
+Multiple algorithms/metrics from one sample add at most one bonus.
+The ML check uses the bounded 10.1 fleet preview and 10.2 captured snapshots;
+missing coverage is not evidence of normal behavior. No ML score comparisons.
+Advisories (metadata marker OR durable relation) are returned separately,
+unscored, even if a marker is removed or severity is changed. Closed
+incidents are excluded. Only known source, active status and severity
+enums are eligible. Exact optional filters.
+
+Select at most 20 ordinary incidents by existing severity, descending
+last_seen, then ID before computing scores; return a separate most-recent
+20 advisories. Coverage flags truncation. Ranked order is guaranteed only
+within this candidate pool, not global across a larger incident backlog.
+Tie-break by recent ledger update, latest last_seen, then ID. Optional
+dependency lookup reuses bounded 10.3 correlation for each eligible
+incident and returns event IDs and paths, not inferred failure propagation.
+No historical topology reconstruction or causal claim. Per-query caps are
+not database scan limits; benchmark before frequent fleet-wide use.
+Current reads are not an atomic snapshot. No raw scores, logs, title,
+description or arbitrary payload copied. No automatic promotion, diagnosis
+or authorization. No production policy calibration or throughput results.

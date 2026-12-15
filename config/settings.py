@@ -289,3 +289,9 @@ if OPSHUB_PREDICTIVE_ALERTS_ENABLED:
     except ValueError:
         raise RuntimeError('Check predictive alert limits and horizon (1..3600 seconds)') from None
 OPSHUB_DRIFT_ENABLED = os.getenv('OPSHUB_DRIFT_ENABLED', '0') == '1'
+
+# Explicit local operator workflow for ML advisories. Never auto-promote.
+OPSHUB_ML_INCIDENT_ENABLED = os.getenv('OPSHUB_ML_INCIDENT_ENABLED', '0') == '1'
+if OPSHUB_ML_INCIDENT_ENABLED and (not OPSHUB_CONTROLLED_WORKFLOW_ENABLED
+        or not OPSHUB_DJANGO_UI_ENABLED or os.getenv('OPSHUB_WORKSPACE_ID')):
+    raise RuntimeError('ML incident review requires local controlled workflow.')
