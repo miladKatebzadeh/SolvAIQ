@@ -16,7 +16,9 @@ jobs:
         with:
           python-version: '3.12'
       - name: Compile Django source
-        run: python -m compileall -q apps config manage.py
+        run: python -m compileall -q apps config remediation_executor manage.py
+      - name: Standalone gateway security regression (fake provider only)
+        run: python -m unittest discover -s remediation_executor -t . -v
 
   diagnostics-tests:
     runs-on: ubuntu-latest
