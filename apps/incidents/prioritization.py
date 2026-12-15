@@ -30,7 +30,7 @@ def _rows():
     ).only('id','source','resource','status','severity','first_seen','last_seen','occurrence_count')
 
 
-def _fresh_ml(now, resource):
+def _fresh_ml(now, resource, *, include_values=False):
     """Captured, unexpired observations that still match the current preview.
 
     No raw scores enter the priority policy. Pending records are not reviewed
@@ -46,6 +46,11 @@ def _fresh_ml(now, resource):
             continue
         projected=_ml_projection(row,now)
         if projected is not None and not projected['expired_at_analysis']:
+            if include_values:
+                # The values are from the typed, current producer projection,
+                # not arbitrary stored snapshot fields.
+                projected['values'] = current[row.pk]['values']
+                projected['unit'] = current[row.pk]['unit']
             by_resource.setdefault(row.resource,[]).append(projected)
     for items in by_resource.values():
         items.sort(key=lambda x:x['signal_id'])

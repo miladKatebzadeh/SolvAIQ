@@ -295,3 +295,8 @@ OPSHUB_ML_INCIDENT_ENABLED = os.getenv('OPSHUB_ML_INCIDENT_ENABLED', '0') == '1'
 if OPSHUB_ML_INCIDENT_ENABLED and (not OPSHUB_CONTROLLED_WORKFLOW_ENABLED
         or not OPSHUB_DJANGO_UI_ENABLED or os.getenv('OPSHUB_WORKSPACE_ID')):
     raise RuntimeError('ML incident review requires local controlled workflow.')
+
+# Optional read-only ML context for authorized incident-linked AI Lab jobs.
+OPSHUB_ML_DIAGNOSTICS_ENABLED = os.getenv('OPSHUB_ML_DIAGNOSTICS_ENABLED', '0') == '1'
+if OPSHUB_ML_DIAGNOSTICS_ENABLED and not OPSHUB_ML_INCIDENT_ENABLED:
+    raise RuntimeError('ML diagnostics requires local controlled ML incident review.')

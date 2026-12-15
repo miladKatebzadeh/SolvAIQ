@@ -218,3 +218,52 @@ not database scan limits; benchmark before frequent fleet-wide use.
 Current reads are not an atomic snapshot. No raw scores, logs, title,
 description or arbitrary payload copied. No automatic promotion, diagnosis
 or authorization. No production policy calibration or throughput results.
+
+
+## 10.5 — ML-aware controlled diagnostics
+
+Opt-in, local controlled AI Lab only. Enable OPSHUB_ML_DIAGNOSTICS_ENABLED=1
+in addition to the 10.2 configuration and restart web/diagnostic workers.
+Statistical collection and explicit capture still required for current ML
+signals. No migration, new dependency, capture schedule or extra model call.
+The job must be incident-linked and owned by a current authorized workflow
+proposer with incidents.view_incident and incidents.view_mlsignalrecord.
+Existing job-detail ownership checks still apply to saved snapshots.
+The service rechecks permission and incident occurrence/status before
+sending the packet; this is not an atomic snapshot or lock across inference.
+
+Current signals are captured pending/promoted snapshots revalidated against
+the exact-resource fresh producer preview and configuration, not raw stored
+scores. Filter out observations before incident first_seen. At most eight
+typed signals with metric/unit, observation/expiry, review state, group
+identity and validated values. Pending is unreviewed. Promoted is a reviewed
+advisory, not confirmed failure. Same resource is not proof of a specific
+container lifetime or incident cause. ML advisories receive only fresh
+signals explicitly linked to that advisory; no priority or correlation.
+Resolved/unavailable or changed scope receives an explicit status.
+
+For normal incidents, compute the 10.4 per-incident score with the same
+policy components, without global ranking or the fleet top-20 filter.
+Optional graph context follows the existing graph setting. Use a recent
+actual incident event belonging to this incident as anchor for up to six
+preceding associations within the five-minute analysis window; preserve
+path/lag/event IDs and separate historical ML groups. One representative
+per ML observation group, no additional scores from historical ML. Missing
+anchor means no correlation. Graph and review state are current, not
+reconstructed historically. Report coverage and truncation; no raw logs,
+titles, arbitrary JSON or identity strings in this packet. Max 12000
+serialized characters; overflow is explicit, not cut JSON.
+
+Append a separate ML AND TRIAGE CONTEXT section to the existing Ollama
+prompt after normal compaction, preserving all original observed telemetry,
+routing and RAG behavior. Laya routing and retrieval query are deliberately
+unchanged; ML must not override verified failure family or drive tool
+selection. Model instructions distinguish prediction, drift, observed
+events, deviation and policy priority. Tool catalog is empty and
+allow_remediation false when this context is supplied. Existing workflow
+eligibility still rejects advisory plans. Persist the same bounded packet
+in the job's diagnostic result and display the snapshot on its detail
+page. Model may still produce incorrect hypotheses; current evidence and
+independent review remain mandatory. No additional trace payload is sent
+by this integration, but existing model response traces can paraphrase
+context. No production answer-quality or latency evaluation yet.

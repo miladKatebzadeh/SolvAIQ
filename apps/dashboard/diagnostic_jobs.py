@@ -111,10 +111,24 @@ def diagnose_job(job_id):
         graph = retrieve(job, job.owner)
         if graph is not None:
             extra['graph_context'] = graph
+    if incident and settings.OPSHUB_ML_DIAGNOSTICS_ENABLED:
+        from .ml_diagnostic_context import authorized, retrieve
+        ml_context = retrieve(job, job.owner)
+        if ml_context is not None:
+            # Recheck permission and occurrence before exposing the new packet.
+            job.owner.refresh_from_db()
+            for key in ('_perm_cache', '_user_perm_cache', '_group_perm_cache'):
+                job.owner.__dict__.pop(key, None)
+            incident.refresh_from_db()
+            if (not authorized(job, job.owner) or incident_scope(incident) != review_scope
+                    or incident.status != scope['status'] or not DiagnosticJob.objects.filter(
+                        pk=job.pk,owner_id=job.owner_id,incident_id=incident.pk).exists()):
+                raise PermissionError('ML diagnostic scope or access changed.')
+            extra['ml_context'] = ml_context
     result = diagnose(prompt, allow_remediation=False, resource_scope=scope,
         routing_message=routing, observed_at=observed_at, **extra)
     report = _report(result)
-    for key in ('mcp_evidence', 'incident_memory'):
+    for key in ('mcp_evidence', 'incident_memory', 'ml_context'):
         if key in extra:
             report[key] = extra[key]
     if 'graph_context' in extra:
