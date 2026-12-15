@@ -6,6 +6,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.core.exceptions import PermissionDenied
 from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase, override_settings, Client
 from django.urls import reverse
 from django.utils import timezone
@@ -52,6 +53,25 @@ class ConfigRollbackTests(TestCase):
     def restore_grant(self, row):
         row = config.advance(self.owner, row.pk, 'request_restore', row.revision)
         return config.advance(self.reviewer, row.pk, 'approve_restore', row.revision)
+
+    def test_historical_settings_schema_does_not_include_future_revision(self):
+        executor = MigrationExecutor(connection)
+        state = executor.loader.project_state([('mcp', '0002_systemsetting')])
+        historical = state.apps.get_model('mcp', 'SystemSetting')
+        self.assertEqual({field.name for field in historical._meta.local_fields},
+                         {'id', 'key', 'value'})
+        from importlib import import_module
+        migration = import_module('apps.mcp.migrations.0002_systemsetting')
+        # Exercise the legacy missing-table branch using the historical state;
+        # creating an actual second settings table would interfere with tests.
+        from unittest.mock import MagicMock
+        editor = MagicMock()
+        editor.connection.introspection.table_names.return_value = []
+        migration.forwards(state.apps, editor)
+        editor.create_model.assert_called_once_with(historical)
+        with connection.cursor() as cursor:
+            columns = connection.introspection.get_table_description(cursor, 'mcp_systemsetting')
+        self.assertEqual(sum(col.name == 'revision' for col in columns), 1)
 
     def test_forward_restore_and_independent_readback(self):
         row = self.apply()

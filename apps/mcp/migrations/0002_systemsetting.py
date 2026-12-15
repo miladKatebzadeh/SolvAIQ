@@ -2,8 +2,8 @@ from django.db import migrations, models
 
 
 def forwards(apps, schema_editor):
-    from apps.mcp.models import SystemSetting
-
+    # Use the model frozen at this migration's state, never the live ORM.
+    SystemSetting = apps.get_model('mcp', 'SystemSetting')
     connection = schema_editor.connection
     table = SystemSetting._meta.db_table
     existing = set(connection.introspection.table_names())
@@ -18,12 +18,11 @@ def forwards(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-
-    dependencies = [
-        ('mcp', '0001_initial'),
-    ]
+    dependencies = [('mcp', '0001_initial')]
 
     operations = [
+        # Advance migration state before the historical-model data operation.
+        # The existing legacy table remains intact on reverse, as before.
         migrations.SeparateDatabaseAndState(
             state_operations=[
                 migrations.CreateModel(
@@ -36,8 +35,7 @@ class Migration(migrations.Migration):
                     options={'db_table': 'mcp_systemsetting'},
                 ),
             ],
-            database_operations=[
-                migrations.RunPython(forwards, migrations.RunPython.noop),
-            ],
+            database_operations=[],
         ),
+        migrations.RunPython(forwards, migrations.RunPython.noop),
     ]
