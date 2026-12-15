@@ -38,17 +38,18 @@ class GatewayTests(unittest.TestCase):
         Ledger.initialize(self.path)
         self.clock = datetime(2026, 1, 1, tzinfo=timezone.utc)
         self.enabled = True
+        self.epoch = str(uuid.uuid4())
         self.provider = Mock()
         self.provider.inspect.return_value = copy.deepcopy(INSPECT)
         self.app = self.new_app()
-        self.payload = {"version": 1, "request_id": str(uuid.uuid4()),
+        self.payload = {"version": 2, "stop_epoch": self.epoch, "request_id": str(uuid.uuid4()),
                         "target": copy.deepcopy(TARGET), "expected_observation": copy.deepcopy(OBS),
                         "expires_at": (self.clock + timedelta(seconds=20)).isoformat()}
 
     def new_app(self):
         return Gateway(token=TOKEN, targets=[TARGET], ledger=Ledger(self.path),
                        provider=self.provider, enabled=lambda: self.enabled,
-                       clock=lambda: self.clock)
+                       clock=lambda: self.clock, stop_epoch=lambda: self.epoch)
 
     def call(self, payload=None, app=None, raw=None, **changes):
         payload = self.payload if payload is None else payload
@@ -179,3 +180,23 @@ class GatewayTests(unittest.TestCase):
             proxy.inspect("../bad")
         with self.assertRaises(ValueError):
             DockerProxy("/var/run/docker.sock")
+
+
+    def test_stale_stop_epoch_and_legacy_envelope_are_denied(self):
+        self.epoch = str(uuid.uuid4())
+        self.assertEqual(self.call()[0], 503)
+        legacy = copy.deepcopy(self.payload)
+        legacy['version'] = 1
+        del legacy['stop_epoch']
+        self.assertEqual(self.call(legacy)[0], 400)
+        self.provider.inspect.assert_not_called()
+        self.provider.restart.assert_not_called()
+
+    def test_stop_epoch_changes_during_inspection(self):
+        def inspect(_):
+            self.epoch = None
+            return copy.deepcopy(INSPECT)
+        self.provider.inspect.side_effect = inspect
+        self.assertEqual(self.call()[0], 409)
+        self.provider.restart.assert_not_called()
+        self.assertEqual(self.state(), [('rejected',)])

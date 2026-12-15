@@ -194,3 +194,17 @@ class RecoveryEscalation(models.Model):
 
     class Meta:
         permissions = [('review_recoveryescalation', 'Can acknowledge live recovery escalation')]
+
+class RemediationStop(models.Model):
+    """Global secure dispatch interlock; a missing singleton denies execution."""
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    stopped = models.BooleanField(default=True)
+    epoch = models.UUIDField(default=uuid.uuid4, editable=False)
+    resume_requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.PROTECT)
+    resume_requested_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        permissions = [('stop_remediation', 'Can stop new secure live remediation'),
+            ('resume_remediation', 'Can request or independently approve resumption')]
+        constraints = [models.CheckConstraint(condition=models.Q(id=1), name='dashboard_stop_singleton')]

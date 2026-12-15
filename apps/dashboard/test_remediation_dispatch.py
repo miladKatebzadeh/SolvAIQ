@@ -15,7 +15,7 @@ from django.utils import timezone
 
 from apps.audit.models import AuditEvent
 from apps.incidents.models import Incident
-from .models import RemediationDispatch, RemediationPlan, RemediationPreflight
+from .models import RemediationDispatch, RemediationPlan, RemediationPreflight, RemediationStop
 from . import remediation_dispatch as live, remediation_gateway as gateway
 from . import remediation_preflight as preflight, remediation_provider as provider
 from .test_remediation_preflight import PreflightFixture, CONFIG, payload
@@ -25,7 +25,8 @@ CONFIG={**CONFIG,'OPSHUB_REMEDIATION_EXECUTION_ENABLED':True,
     'OPSHUB_RECOVERY_VERIFICATION_ENABLED':True,
     'OPSHUB_REMEDIATION_GATEWAY_URL':'https://restart.example.test',
     'OPSHUB_REMEDIATION_GATEWAY_TOKEN':'different-test-token',
-    'OPSHUB_REMEDIATION_GATEWAY_CA_FILE':''}
+    'OPSHUB_REMEDIATION_GATEWAY_CA_FILE':'',
+    'OPSHUB_REMEDIATION_STOP_READ_TOKEN':'test-only-stop-token-not-for-deployment'}
 
 
 @override_settings(**CONFIG)
@@ -72,6 +73,7 @@ class GatewayTests(SimpleTestCase):
 class LiveFixture(PreflightFixture):
     def setUp(self):
         super().setUp()
+        RemediationStop.objects.update_or_create(pk=1, defaults={'stopped': False})
         self.owner.user_permissions.add(Permission.objects.get(codename='run_remediationdispatch'))
         self.reviewer.user_permissions.add(Permission.objects.get(codename='review_remediationdispatch'))
 

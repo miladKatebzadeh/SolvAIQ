@@ -26,6 +26,7 @@ urlpatterns = [
     path('ai/incident/<int:incident_id>/', ai_views.ai_lab, name='incident_ai'),
     path('ai/follow-up/<int:parent_id>/', ai_views.ai_lab, name='ai_follow_up'),
     path('ai/jobs/<int:pk>/', ai_views.diagnostic_detail, name='diagnostic_detail'),
+    path('workflow/stop/', workflow_views.stop_control, name='stop_control'),
     path('workflow/', workflow_views.plans, name='plans'),
     path('workflow/new/<int:job_id>/', workflow_views.plan_create, name='plan_create'),
     path('workflow/<int:pk>/', workflow_views.plan_detail, name='plan_detail'),

@@ -4,13 +4,13 @@ from apps.mcp.action_schema import catalog_for, MAX_ACTIONS
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from django.conf import settings
 from .feedback import guidance
-from . import remediation_rehearsal, remediation_preflight, remediation_dispatch, recovery_escalation
+from . import remediation_rehearsal, remediation_preflight, remediation_dispatch, recovery_escalation, remediation_stop
 from .models import DiagnosticJob
 from .views import operator_view
 from .workflow import (WorkflowConflict, actions_for, current_policy, effective_state, eligible, enabled,
@@ -94,11 +94,14 @@ def _available():
 @require_safe
 def plans(request):
     _available()
-    if not (proposer(request.user) or reviewer(request.user) or verifier(request.user)):
+    if not (proposer(request.user) or reviewer(request.user) or verifier(request.user)
+            or request.user.has_perm('dashboard.stop_remediation')
+            or request.user.has_perm('dashboard.resume_remediation')):
         raise PermissionDenied
     page = Paginator(visible(request.user).select_related('incident', 'owner'), 25).get_page(request.GET.get('page'))
     return render(request, 'dashboard/plans.html', {'page': page,
-        'rows': [(plan, effective_state(plan)) for plan in page]})
+        'rows': [(plan, effective_state(plan)) for plan in page],
+        'stop_control': remediation_stop.panel(request.user)})
 
 
 @operator_view
@@ -243,3 +246,26 @@ def plan_escalation(request, pk):
         return render(request, 'dashboard/plan_error.html', {'pk': pk, 'error': str(exc)}, status=409)
     messages.info(request, 'Failure handoff acknowledged. No rollback, restart, recovery claim or fence release.')
     return redirect('dashboard:plan_detail', pk=pk)
+
+
+@operator_view
+@require_POST
+def stop_control(request):
+    _available()
+    if request.POST.get('confirm') != 'yes':
+        return JsonResponse({'error': 'Explicit confirmation required.'}, status=400)
+    try:
+        remediation_stop.change(request.user, request.POST.get('action'), request.POST.get('epoch', ''),
+            request.POST.get('note', ''))
+    except WorkflowConflict as exc:
+        return JsonResponse({'error': str(exc)}, status=409)
+    messages.info(request, 'Secure dispatch interlock updated. In-flight calls are not cancelled.')
+    return redirect('dashboard:plans')
+
+
+@require_http_methods(['GET'])
+def gateway_stop_state(request):
+    current = remediation_stop.gateway_epoch(request.headers.get('Authorization', ''))
+    response = JsonResponse({'epoch': current}, status=200 if current else 503)
+    response['Cache-Control'] = 'no-store, private'
+    return response

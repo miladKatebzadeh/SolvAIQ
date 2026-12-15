@@ -2,6 +2,17 @@
 {% block title %}Remediation review | OpsHub{% endblock %}
 {% block content %}
 <div class="heading"><div><h1>Remediation review</h1><p class="muted">Human-controlled manual work only. No tool execution or automatic incident resolution.</p></div></div>
+<section class="panel"><h2>Secure dispatch emergency stop</h2>
+<p>{% if stop_control.stopped %}Stopped{% else %}Interlock open (other gates still apply){% endif %}. In-flight calls cannot be cancelled by this control.</p>
+{% if stop_control.missing %}<p>Control unavailable; live dispatch denied.</p>{% endif %}
+{% if stop_control.requested_at %}<p>Resume requested at {{ stop_control.requested_at|date:"Y-m-d H:i:s T" }}; expires after five minutes.</p>{% endif %}
+{% if stop_control.can_stop or stop_control.can_resume %}<form method="post" action="{% url 'dashboard:stop_control' %}">{% csrf_token %}
+<input type="hidden" name="epoch" value="{{ stop_control.epoch }}"><label>Reason<textarea name="note" maxlength="1000" required></textarea></label>
+<label><input type="checkbox" name="confirm" value="yes" required> Confirm interlock change; no execution grant</label>
+{% if stop_control.can_stop %}<button name="action" value="stop">Emergency stop</button>{% endif %}
+{% if stop_control.stopped and stop_control.can_resume %}<button name="action" value="request_resume">Request resume</button>{% endif %}
+{% if stop_control.can_approve %}<button name="action" value="approve_resume">Independently approve resume</button>{% endif %}
+</form>{% endif %}</section>
 <section class="panel"><div class="table-wrap"><table><thead><tr><th>Plan</th><th>Incident</th><th>Owner</th><th>State</th><th>Updated</th></tr></thead><tbody>
 {% for plan, state in rows %}<tr><td><a href="{% url 'dashboard:plan_detail' plan.pk %}">#{{ plan.pk }}</a></td><td>{{ plan.incident.title }}</td><td>{{ plan.owner.get_username }}</td><td>{{ state }}</td><td>{{ plan.updated_at|date:"Y-m-d H:i T" }}</td></tr>{% empty %}<tr><td colspan="5">No plans available.</td></tr>{% endfor %}
 </tbody></table></div><nav class="pagination">{% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Previous</a>{% endif %}<span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>{% if page.has_next %}<a href="?page={{ page.next_page_number }}">Next</a>{% endif %}</nav></section>
