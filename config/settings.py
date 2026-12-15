@@ -255,3 +255,10 @@ if OPSHUB_RAG_QUERY_EXPANSION_ENABLED and (not OPSHUB_RAG_BM25_ENABLED or os.get
 OPSHUB_RAG_CONTEXTUAL_ENABLED = os.getenv('OPSHUB_RAG_CONTEXTUAL_ENABLED', '0') == '1'
 if OPSHUB_RAG_CONTEXTUAL_ENABLED and (not OPSHUB_RAG_BM25_ENABLED or os.getenv('OPSHUB_WORKSPACE_ID')):
     raise RuntimeError('Contextual retrieval requires local BM25.')
+
+# Historical, owner-scoped verified outcomes; never learn from model text.
+OPSHUB_RAG_INCIDENT_MEMORY_ENABLED = os.getenv('OPSHUB_RAG_INCIDENT_MEMORY_ENABLED', '0') == '1'
+if OPSHUB_RAG_INCIDENT_MEMORY_ENABLED and (not OPSHUB_CONTROLLED_WORKFLOW_ENABLED
+        or not OPSHUB_DJANGO_UI_ENABLED or not OPSHUB_RECOVERY_VERIFICATION_ENABLED
+        or os.getenv('OPSHUB_WORKSPACE_ID')):
+    raise RuntimeError('Incident memory requires local controlled workflow and recovery verification.')
