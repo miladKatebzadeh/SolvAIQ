@@ -73,3 +73,38 @@ class IncidentEvent(models.Model):
 
     def __str__(self):
         return f'{self.incident_id}: {self.event_type}'
+
+
+class MLSignalRecord(models.Model):
+    """Immutable signal snapshot with a separately reviewed decision."""
+    class State(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        PROMOTED = 'promoted', 'Promoted'
+        DISMISSED = 'dismissed', 'Dismissed'
+
+    signal_id = models.CharField(max_length=64, primary_key=True)
+    resource = models.CharField(max_length=255)
+    kind = models.CharField(max_length=32)
+    observed_at = models.DateTimeField()
+    expires_at = models.DateTimeField()
+    snapshot = models.JSONField()
+    captured_at = models.DateTimeField(auto_now_add=True)
+    state = models.CharField(max_length=12, choices=State.choices, default=State.PENDING)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    incident = models.ForeignKey(Incident, related_name='ml_signals',
+        on_delete=models.PROTECT, null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['state', 'expires_at'], name='mlsig_state_exp_idx'),
+            models.Index(fields=['resource', '-observed_at'], name='mlsig_resource_time_idx'),
+        ]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(expires_at__gt=models.F('observed_at')),
+                name='mlsig_positive_lifetime'),
+            models.CheckConstraint(condition=(
+                models.Q(state='pending', decided_at__isnull=True, incident__isnull=True) |
+                models.Q(state='dismissed', decided_at__isnull=False, incident__isnull=True) |
+                models.Q(state='promoted', decided_at__isnull=False, incident__isnull=False)),
+                name='mlsig_decision_consistent'),
+        ]

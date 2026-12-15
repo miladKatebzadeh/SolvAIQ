@@ -140,7 +140,9 @@ def eligible(job, now=None):
         and report.get('engine_status') == 'ok' and isinstance(report.get('evidence'), list)
         and any(isinstance(item, str) and item.strip() for item in report['evidence'])
         and report.get('review_scope') == incident_scope(job.incident)
-        and job.incident.status != Incident.Status.RESOLVED)
+        and job.incident.status != Incident.Status.RESOLVED
+        and not (isinstance(job.incident.metadata, dict) and job.incident.metadata.get('ml_advisory') is True)
+        and not job.incident.ml_signals.exists())
 
 
 @transaction.atomic

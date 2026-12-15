@@ -60,3 +60,61 @@ feature flags, predictive expiry/config, redaction and read-only behavior
 on SQLite and PostgreSQL. No production throughput or alert quality
 claims. Next phase: durable idempotent signal lifecycle and explicitly
 gated ML-to-Incident integration with independent review.
+
+
+## 10.2 — durable, explicitly reviewed ML advisories
+
+Apply the incidents migration (0003_ml_signal_record). Local controlled
+workflow and Django UI required; set OPSHUB_ML_INCIDENT_ENABLED=1.
+Statistical collection must be enabled to capture new signals. The feature
+defaults off and never schedules promotion. No new package or service.
+Run from a trusted local shell with the same runtime configuration:
+
+```sh
+python manage.py migrate
+python manage.py manage_ml_signals capture --resource web
+python manage.py manage_ml_signals list --resource web
+python manage.py manage_ml_signals review SIGNAL_SHA256 --promote
+# Or dismiss (including an expired pending signal):
+python manage.py manage_ml_signals review SIGNAL_SHA256 --dismiss
+python manage.py manage_ml_signals close INCIDENT_ID --confirm
+```
+
+Capture stores only the positive typed ML snapshots produced by 10.1,
+not historical incident events, logs or histories. Stable primary keys
+make repeated capture idempotent; conflicting content for an existing ID
+is rejected. Pending/promoted/dismissed decisions are constrained in SQL.
+Expiry is derived at read time for pending records; no expiry background
+task. The list is bounded to 100 latest records. Capture is bounded by
+the preview's fleet limit. There is no automatic retention or cleanup
+yet; monitor database growth and design an explicit retention policy.
+
+Promotion requires an explicit operator action on one captured ID, a
+matching current producer snapshot and configuration, current fleet
+heartbeat, unique running DockerMetric, unchanged restart count and
+nonexpired observation. PostgreSQL locks metric, heartbeat and baseline
+in normal collector write order, plus signal and incident rows. SQLite
+is supported for single-writer local testing, not concurrent production
+review. The collector still lacks a full DockerMetric container ID
+binding; this remains a bounded verification of persisted observations,
+not a live provider check. Prediction and detection use separate advisory
+fingerprints per exact resource and container lifetime; drift is recorded
+but not promotable. Duplicate decisions return the original result, and
+additional reviewed observations link to the same open advisory without
+incrementing occurrence count or overwriting operator state. Closed
+advisories never automatically reopen (even new signals of the same
+lifetime/category); a new container lifetime uses a new identity.
+No normal incident is overwritten. Advisories are low severity and
+explicitly not confirmed failures. Closure is administrative, not proof
+of recovery. Existing workflow proposal eligibility rejects ML advisories
+even if the feature flag is later turned off. No model, automatic
+remediation, provider mutation, notifications or new HTTP endpoint.
+
+Shell access is the authority for this increment; the fixed event actor
+local-signal-operator is not an authenticated individual identity.
+Use OS audit controls; do not expose the commands to model/tool execution.
+A later authenticated UI review can add individual attribution. Snapshot
+rows are protected from accidental incident deletion; they are not
+cryptographically immutable against privileged DB writers. No production
+deployment or quality measurement. Next: read-only correlation across
+typed observations with independent evidence and explicit provenance.
