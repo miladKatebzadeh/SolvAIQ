@@ -69,7 +69,10 @@ def record(name, identity, payload):
             return
         if row.identity != identity or (at - row.observed_at).total_seconds() > 7200:
             row.history = []
-        row.history, row.result = advance(row.history, {k: payload[k] for k in FLOORS})
+        sample = {key: payload[key] for key in FLOORS}
+        if getattr(settings, 'OPSHUB_FORECAST_ENABLED', False):
+            sample['observed_epoch'] = at.timestamp()
+        row.history, row.result = advance(row.history, sample)
         if getattr(settings, 'OPSHUB_ISOLATION_FOREST_ENABLED', False) and len(row.history) == WINDOW:
             from .isolation import evaluate
             row.result['isolation_forest'] = evaluate(row.history[:REFERENCE], row.history[-1])
