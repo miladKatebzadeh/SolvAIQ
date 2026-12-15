@@ -91,5 +91,8 @@ def record(name, identity, payload):
                     prior = previous.get(key, {})
                     if alert['status'] == 'active' and prior.get('status') != 'active':
                         transaction.on_commit(partial(notify, name, key, alert), robust=True)
+        if getattr(settings, 'OPSHUB_DRIFT_ENABLED', False):
+            from .ml_evaluation import drift
+            row.result['drift'] = drift(row.history)
         row.identity, row.observed_at = identity, at
         row.save()

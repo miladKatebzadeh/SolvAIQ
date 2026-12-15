@@ -288,3 +288,4 @@ if OPSHUB_PREDICTIVE_ALERTS_ENABLED:
         OPSHUB_PREDICTIVE_LIMITS = parse_limits(os.getenv('OPSHUB_PREDICTIVE_LIMITS_JSON', '{}'))
     except ValueError:
         raise RuntimeError('Check predictive alert limits and horizon (1..3600 seconds)') from None
+OPSHUB_DRIFT_ENABLED = os.getenv('OPSHUB_DRIFT_ENABLED', '0') == '1'
