@@ -234,7 +234,8 @@ def actions_for(plan, actor, *, policy=None):
             actions += [('report', 'Submit manual outcome for verification')]
     if state == S.VERIFY and not owner and verifier(actor):
         check = getattr(plan, 'recovery', None)
-        if not check or check.status == 'recovered':
+        live_claim = recovery.live_recovery.claimed(plan)
+        if (not check and not live_claim) or (check and check.status == 'recovered'):
             actions.append(('pass', 'Record verification passed'))
         actions.append(('fail', 'Record verification failed'))
     if state in ACTIVE and ((owner and proposer(actor)) or reviewer(actor)):
@@ -290,6 +291,8 @@ def transition(actor, plan_id, *, action, expected_state, expected_digest, note,
                     raise WorkflowConflict(' '.join(policy['reasons']))
             if action == 'pass' and plan.state == S.VERIFY:
                 check = getattr(plan, 'recovery', None)
+                if not check and recovery.live_recovery.claimed(plan):
+                    blocked = 'Live dispatch requires independent recovery evidence.'
                 if check:
                     _refresh_recovery(plan, check)
                     if check.status != 'recovered':

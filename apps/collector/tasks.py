@@ -7,7 +7,7 @@ import requests
 from django.conf import settings
 from django.db import transaction
 
-from apps.collector import anomaly
+from apps.collector import anomaly, docker_recovery
 from django.utils import timezone
 
 from apps.collector.models import JenkinsCursor, SourceHeartbeat
@@ -160,7 +160,9 @@ class StandaloneCollectorDaemon:
             oom = False
             details = {}
             state = {}
+            recovery_evidence = None
             try:
+                inspect_started = timezone.now()
                 inspected = requests.get(f'{base}/containers/{container_id}/json', timeout=5)
                 inspected.raise_for_status()
                 details = inspected.json()
@@ -168,6 +170,7 @@ class StandaloneCollectorDaemon:
                 state = details.get('State') or {}
                 status = str(state.get('Status') or status)
                 oom = bool(state.get('OOMKilled'))
+                recovery_evidence = docker_recovery.projection(details, container_id, name, inspect_started)
             except Exception:
                 logger.exception('Docker inspect failed for %s', name)
 
@@ -215,6 +218,7 @@ class StandaloneCollectorDaemon:
                     'restart_count': restart_count,
                     'exit_code': exit_code,
                     'health_status': (state.get('Health') or {}).get('Status', 'unknown'),
+                    'recovery_inspect': recovery_evidence,
                     'state_error': str(state.get('Error') or '')[:240],
                     'finished_at': str(state.get('FinishedAt') or '')[:80],
                     'image': str((details.get('Config') or {}).get('Image') or container.get('Image') or '')[:200],

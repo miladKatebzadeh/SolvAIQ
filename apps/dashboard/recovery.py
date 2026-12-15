@@ -5,6 +5,7 @@ from apps.collector.models import DockerMetric, JenkinsBuild, PrometheusAlert, S
 from apps.incidents.models import Incident
 from apps.incidents.services import alert_label_key, incident_fingerprint
 from .models import RecoveryCheck
+from . import live_recovery
 
 WINDOW = timedelta(minutes=30)
 FRESH = timedelta(seconds=90)
@@ -89,9 +90,14 @@ def _assess(check, plan, now, scope, digest):
         return _reset(check, 'recurred', 'Incident occurrence or scope changed. Reassess the incident.')
     if now >= check.deadline:
         return _reset(check, 'expired', 'Observation window expired. A new plan is required.')
-    observed = _observation(plan.incident, report.created_at, now)
+    dispatch = live_recovery.claimed(plan)
+    if dispatch:
+        observed = live_recovery.observation(plan, dispatch, report, now)
+    else:
+        observed = _observation(plan.incident, report.created_at, now)
     if not observed:
-        return _reset(check, 'unknown', 'No matching post-report observation available.')
+        return _reset(check, 'unknown', 'No matching post-report identity-bound observation available.' if dispatch
+            else 'No matching post-report observation available.')
     stamp, healthy, baseline = observed
     if not report.created_at < stamp <= now or now - stamp > FRESH:
         return _reset(check, 'unknown', 'Observation is stale, pre-report or future-dated.')

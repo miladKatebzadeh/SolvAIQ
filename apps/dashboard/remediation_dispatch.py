@@ -12,6 +12,7 @@ from apps.audit.models import AuditEvent
 from .models import RemediationDispatch, RemediationPreflight, IsolatedRun
 from . import remediation_rehearsal as rehearsal, remediation_preflight as preflight
 from . import remediation_gateway as gateway
+from . import recovery
 from .remediation_provider import ProviderError
 from .workflow import WorkflowConflict, _move, _record, S
 
@@ -179,4 +180,9 @@ def dispatch(actor,plan_id,expected_revision):
         row.save(update_fields=['status','finished_at'])
         _audit(plan,owner,'remediation_live_finished',row)
         _record(plan,owner,plan.state,'Gateway outcome: '+row.status+'. No recovery verified.')
+        # Enrollment and receipt commit together; never resurrect a cancelled plan.
+        # Acknowledgement starts observation only, not a successful verification.
+        if row.status=='acknowledged' and plan.state==S.MANUAL:
+            event=_move(plan,S.VERIFY,None,'Gateway acknowledged; automatic recovery observation enrolled.')
+            recovery.enroll(plan,event)
     return row
