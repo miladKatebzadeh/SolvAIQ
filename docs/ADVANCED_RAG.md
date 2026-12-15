@@ -9,8 +9,7 @@ workers:
 OPSHUB_RAG_BM25_ENABLED=1
 ```
 
-Default off. Unset or set 0 to return to the prior ranking. This branch is
-based on master and does not depend on the unmerged MCP extension.
+Default off. Unset or set 0 to return to the prior ranking. The MCP integration and BM25 changes now coexist on master.
 
 ## Ranking
 
@@ -72,3 +71,78 @@ Chroma is mocked for ranking and revision cases; no claim of measured recall,
 MRR, latency improvement or real model quality is made. Next: labeled RAG
 evaluation corpus, corpus-wide lexical indexing, then optional cross-encoder
 reranking with measured quality and latency budgets.
+
+
+## 8.5.2 — labeled retrieval evaluation
+
+Run locally against an isolated, stable copy of the knowledge corpus. No LLM
+or model judge is used. No database migration or dependency is required.
+Prepare a private UTF-8 JSON file containing version 1 and cases. Each case
+has a unique opaque ID, query, optional incident_family (null or one of
+container_runtime, deployment_regression, ci_failure, metric_anomaly), and
+human-assigned document relevance labels (grade 1 marginal, 2 relevant,
+3 highly relevant). Example (replace database IDs with real active IDs):
+```json
+{
+  "version": 1,
+  "cases": [
+    {"id":"oom-01","query":"OOM killed memory pressure","incident_family":"container_runtime",
+      "relevance":[{"document_id":42,"grade":3},{"document_id":57,"grade":1}]},
+    {"id":"negative-01","query":"unrelated question","incident_family":null,"relevance":[]}
+  ]
+}
+```
+An empty relevance list is an explicitly judged negative query, not an
+unlabeled case. Include representative Persian/English queries, hard
+negatives and all relevant documents; incomplete labels bias scores. Never
+put production secrets or private runbooks in a committed dataset.
+
+```sh
+python manage.py evaluate_rag /private/rag-cases.json --k 5 --repeats 3 > rag-report.json
+# Explicit opt-in to the configured Chroma endpoint:
+python manage.py evaluate_rag /private/rag-cases.json --k 5 --repeats 3 --include-vector > rag-hybrid-report.json
+```
+The default is SQL-only, including both strategies, and does not initialize
+Chroma. Vector mode uses the configured Chroma retrieval path and may fall
+back to SQL; source counts indicate what was returned, not proof that all
+vector queries succeeded. Run only against trusted endpoints with a
+dedicated stable evaluation corpus. The existing Chroma initializer may
+create a collection if missing; provision it first. The command itself
+does not ingest, reindex or modify SQL records. No global setting is toggled;
+both strategies use explicit per-call options. Hosted mode is rejected.
+
+Document-level metrics: fetch 2K chunks (max 50), deduplicate document IDs
+in rank order, then evaluate first K unique documents. Precision@K uses K
+as denominator even for short lists; recall uses all positive labels.
+MRR@K is reciprocal rank of the first relevant document (zero on misses).
+NDCG@K uses gains 2^grade-1 and logarithmic discount, normalized by ideal
+label ordering. Positive cases are macro-averaged; explicit negative cases
+are evaluated separately by empty-result abstention rate. Unjudged retrieved
+documents count as nonrelevant. This is not chunk-level relevance, answer
+faithfulness, or root-cause accuracy. Fetching 2K chunks changes candidate
+depth compared with a production limit of 3.
+
+The report includes per-case document ranks, source counts, success/failure,
+first-repeat quality, repeat ranking stability, mean/p50/p95 retrieval
+latency (nearest-rank percentiles), and paired BM25-minus-legacy metric
+deltas. Call order alternates to reduce but not eliminate cache bias.
+Timing is wall time of retrieval, not Ollama response time; failed calls
+are counted separately and excluded from latency. A case with any failed
+repeat is excluded from quality aggregation. The command exits nonzero
+after printing JSON if either strategy fails or a labeled document's
+version/timestamp/state changes. It rejects missing/archived labels before
+running. This check is not a corpus-wide snapshot; freeze all corpus
+writers and use the same DB/vector/embedding state for reproducibility.
+No raw queries, retrieved text, credentials or exception details are
+included in the report; IDs, ranks and case identifiers remain sensitive.
+Dataset SHA-256 identifies the exact input bytes.
+
+Bounds: 1 MiB, 200 cases, up to 50 labels per case and 500 distinct labels,
+K 1–25, 1–5 repeats. At maximum this still represents up to 2000 retrieval
+calls; use small batches and a dedicated test environment. No hard
+whole-command deadline; enforce an external process timeout if needed.
+No automatic promotion threshold or claim BM25 is better. CI exercises
+metric math, validation and actual SQL retrieval on synthetic fixtures
+in SQLite and PostgreSQL; it does not measure production RAG quality.
+Next: corpus-wide indexed lexical retrieval, benchmark it against the
+same labeled datasets, then introduce and evaluate reranking.

@@ -39,7 +39,7 @@ jobs:
         run: |
           python manage.py check
           python manage.py makemigrations dashboard knowledge collector audit --check --dry-run
-          python manage.py test apps.mcp.tests_incident_chat apps.mcp.tests_source_evidence apps.mcp.tests_incident_context apps.mcp.tests_diagnostic_reporting apps.mcp.tests_trace_presentation apps.dashboard apps.incidents.test_api apps.knowledge.tests apps.knowledge.test_index_queue apps.knowledge.test_pdf_jobs apps.knowledge.test_vector_prune apps.collector.test_celery_cycle --noinput
+          python manage.py test apps.mcp.tests_incident_chat apps.mcp.tests_source_evidence apps.mcp.tests_incident_context apps.mcp.tests_diagnostic_reporting apps.mcp.tests_trace_presentation apps.dashboard apps.incidents.test_api apps.knowledge.tests apps.knowledge.test_evaluation apps.knowledge.test_index_queue apps.knowledge.test_pdf_jobs apps.knowledge.test_vector_prune apps.collector.test_celery_cycle --noinput
 
   celery-redis:
     runs-on: ubuntu-latest

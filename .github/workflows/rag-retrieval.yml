@@ -38,4 +38,4 @@ jobs:
       - name: Install retrieval test dependencies
         run: python -m pip install "Django>=5.1,<6.0" "djangorestframework>=3.15" "django-cors-headers>=4.4" "requests>=2.32" "PyYAML>=6.0" "python-dotenv>=1.0" "whitenoise>=6.8,<7" "cryptography>=43,<50" "celery[redis]>=5.5,<6" "pypdf>=5.0" psycopg2-binary
       - name: Test ranking and SQL fallback on PostgreSQL
-        run: python manage.py test apps.knowledge.tests apps.knowledge.test_index_queue --noinput
+        run: python manage.py test apps.knowledge.tests apps.knowledge.test_index_queue apps.knowledge.test_evaluation --noinput
