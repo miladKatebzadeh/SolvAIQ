@@ -282,3 +282,52 @@ CI also loads a tiny randomly initialized BERT relevance model saved locally
 as safetensors in the optional CPU smoke job; it tests real inference and
 scalar output without downloading pretrained weights. Synthetic weights
 cannot establish relevance quality.
+
+
+## 8.5.5 — bounded bilingual query expansion
+
+Optional local BM25 extension, disabled by default. No dependencies, schema
+migration, model call, translation service, or new network endpoint.
+```dotenv
+OPSHUB_RAG_BM25_ENABLED=1
+OPSHUB_RAG_QUERY_EXPANSION_ENABLED=1
+```
+Restart web/worker processes. Can be combined with GIN and cross-encoder.
+The original query and its direct/synonym term weights remain unchanged.
+A versioned curated set of ten DevOps concept groups recognizes exact
+normalized token phrases in English and Persian (OOM, crash loops, image
+pull, disk pressure, connection refused, HTTP 503/504, build failures,
+rollback and latency). Add at most eight new terms at weight 0.35, subject
+to the existing 64-term bound. Explicit negation markers conservatively
+skip expansion. This is dictionary-based search assistance, not semantic
+translation, LLM rewriting, negation understanding, or evidence of cause.
+Only the fixed aliases can enter the extra vector query. No user-supplied
+instructions are interpreted by the expansion module.
+
+Both SQL candidate backends use the same expanded weighted terms; their
+existing 16-term prefilter cap may omit low-weight aliases for long queries.
+Original Chroma retrieval remains unchanged; one additional bounded alias
+query uses the existing filtered/unfiltered retrieval path (at most 40
+results per branch). Alias-only vector candidates do not get a comparable
+distance/rank boost: distances from different queries are not comparable.
+All vector candidates pass the same SQL visibility/revision gate before
+fusion; BM25 canonical deduplication, lexical relevance gate, SQL precedence,
+and output cap remain. Cross-encoder, if enabled, receives the original
+query. The response records expansion status, alias count and variant count,
+not the rewritten query or raw search terms in new metadata. The existing
+matched_terms field remains. Vector query failures follow existing fallback
+behavior. No guarantee of full translation or better recall; aliases can
+introduce false positives. Evaluate before enabling.
+
+```sh
+python manage.py evaluate_rag /private/rag-cases.json --k 5 --repeats 3 --expand > expanded.json
+```
+The expanded strategy compares with BM25 under identical candidate
+backend settings, with reranking off for both, even when runtime flags are
+enabled. --rerank can add a separate cross_encoder strategy; it does not
+combine reranking and expansion in the benchmark. Report includes paired
+expanded_minus_bm25 metrics, latency and negative abstention. --indexed
+and --include-vector are optional as before. Tests exercise actual SQL
+retrieval, curated bilingual aliases, negation/bounds, vector candidate
+deduplication and revision checks with mocked Chroma, and evaluation.
+No production dataset or live vector quality benchmark is supplied.

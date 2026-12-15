@@ -245,3 +245,8 @@ OPSHUB_RAG_RERANK_MODEL_DIR = os.getenv('OPSHUB_RAG_RERANK_MODEL_DIR', '')
 if OPSHUB_RAG_RERANK_ENABLED and (not OPSHUB_RAG_BM25_ENABLED or os.getenv('OPSHUB_WORKSPACE_ID')
         or not OPSHUB_RAG_RERANK_MODEL_DIR):
     raise RuntimeError('RAG reranking requires local BM25 and a trusted model directory.')
+
+# Optional bounded bilingual retrieval aliases, no LLM rewrite.
+OPSHUB_RAG_QUERY_EXPANSION_ENABLED = os.getenv('OPSHUB_RAG_QUERY_EXPANSION_ENABLED', '0') == '1'
+if OPSHUB_RAG_QUERY_EXPANSION_ENABLED and (not OPSHUB_RAG_BM25_ENABLED or os.getenv('OPSHUB_WORKSPACE_ID')):
+    raise RuntimeError('RAG query expansion requires local BM25.')

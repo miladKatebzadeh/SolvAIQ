@@ -184,8 +184,8 @@ def _chroma_candidates(collection, query, incident_family, limit):
         return []
 
 
-def _postgres_candidates(query, limit=80, *, advanced=False):
-    terms = bm25.query_weights(query, _STOPWORDS, _SYNONYMS) if advanced else _query_terms(query)
+def _postgres_candidates(query, limit=80, *, advanced=False, weights=None):
+    terms = weights if weights is not None else (bm25.query_weights(query, _STOPWORDS, _SYNONYMS) if advanced else _query_terms(query))
     if not terms:
         return []
 
@@ -288,9 +288,10 @@ def _score_candidate(candidate, query_terms, incident_family):
     return candidate
 
 
-def retrieve_runbooks(query, incident_family=None, limit=3, *, advanced=None, use_vector=True, lexical_index=None, rerank_enabled=None):
+def retrieve_runbooks(query, incident_family=None, limit=3, *, advanced=None, use_vector=True, lexical_index=None, rerank_enabled=None, expansion_enabled=None):
     """Hybrid metadata-aware retrieval with a lexical relevance gate."""
     advanced = settings.OPSHUB_RAG_BM25_ENABLED if advanced is None else advanced
+    expanding = advanced and (settings.OPSHUB_RAG_QUERY_EXPANSION_ENABLED if expansion_enabled is None else expansion_enabled)
     reranking = advanced and (settings.OPSHUB_RAG_RERANK_ENABLED if rerank_enabled is None else rerank_enabled)
     indexed = advanced and (settings.OPSHUB_RAG_LEXICAL_INDEX_ENABLED if lexical_index is None else lexical_index)
     limit = max(1, int(limit))
@@ -298,12 +299,18 @@ def retrieve_runbooks(query, incident_family=None, limit=3, *, advanced=None, us
         limit = min(limit, 50)
         query = str(query or "")[:bm25.MAX_QUERY_CHARS]
     query_terms = bm25.query_weights(query, _STOPWORDS, _SYNONYMS) if advanced else _query_terms(query)
+    expansion = None
+    if expanding:
+        from apps.knowledge.query_expansion import expand
+        expansion = expand(query, query_terms, _STOPWORDS)
+        query_terms = expansion.weights
     if not query_terms:
         return {
             "results": [],
             "source": "none",
             "candidate_count": 0,
             "filters": [],
+            **({"query_expansion": expansion.metadata()} if expansion is not None else {}),
             **({"reranking": {"status": "no_candidates", "scored": 0, "elapsed_ms": 0}} if reranking else {}),
             **({"ranking": {"algorithm": "bm25_rrf_v1", "idf_scope": "candidate_pool",
                 "lexical_candidate_backend": "postgres_fts_gin_v1" if indexed else "substring",
@@ -323,6 +330,11 @@ def retrieve_runbooks(query, incident_family=None, limit=3, *, advanced=None, us
         collection = get_chroma_collection()
     if collection is not None:
         chroma_candidates = _chroma_candidates(collection, query, incident_family, limit)
+        if expansion is not None and expansion.variant:
+            # Alternative query is candidate discovery only. Distances from
+            # different queries are not comparable; retain original vector rank.
+            extra = _chroma_candidates(collection, expansion.variant, incident_family, min(limit, 5))
+            chroma_candidates.extend({**item, 'distance': None} for item in extra)
 
     # SQL is authoritative: an archived/deleted document must not reappear
     # through residual vectors when the vector service was unavailable.
@@ -344,7 +356,10 @@ def retrieve_runbooks(query, incident_family=None, limit=3, *, advanced=None, us
         from apps.knowledge.lexical_index import candidates as indexed_documents
         postgres_candidates = _document_candidates(indexed_documents(query_terms), query_terms, advanced=True)
     else:
-        postgres_candidates = _postgres_candidates(query, advanced=True) if advanced else _postgres_candidates(query)
+        if expansion is not None and expansion.added:
+            postgres_candidates = _postgres_candidates(query, advanced=True, weights=query_terms)
+        else:
+            postgres_candidates = _postgres_candidates(query, advanced=True) if advanced else _postgres_candidates(query)
     if advanced:
         candidates = bm25.rank_candidates(chroma_candidates, postgres_candidates, query_terms,
             _STOPWORDS, lambda item: _family_match(item, incident_family))
@@ -383,6 +398,8 @@ def retrieve_runbooks(query, incident_family=None, limit=3, *, advanced=None, us
         response["ranking"] = {"algorithm": "bm25_rrf_v1", "idf_scope": "candidate_pool",
             "lexical_candidate_backend": "postgres_fts_gin_v1" if indexed else "substring",
             "vector_weight": 0.4, "lexical_weight": 0.6, "rrf_k": bm25.RRF_K}
+    if expansion is not None:
+        response['query_expansion'] = expansion.metadata()
     if rerank_meta is not None:
         response['reranking'] = rerank_meta
     return response
