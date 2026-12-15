@@ -284,9 +284,9 @@ def _score_candidate(candidate, query_terms, incident_family):
     return candidate
 
 
-def retrieve_runbooks(query, incident_family=None, limit=3):
+def retrieve_runbooks(query, incident_family=None, limit=3, *, advanced=None, use_vector=True):
     """Hybrid metadata-aware retrieval with a lexical relevance gate."""
-    advanced = settings.OPSHUB_RAG_BM25_ENABLED
+    advanced = settings.OPSHUB_RAG_BM25_ENABLED if advanced is None else advanced
     limit = max(1, int(limit))
     if advanced:
         limit = min(limit, 50)
@@ -303,7 +303,9 @@ def retrieve_runbooks(query, incident_family=None, limit=3):
         }
 
     chroma_candidates = []
-    if advanced:
+    if not use_vector:
+        collection = None
+    elif advanced:
         try:
             collection = get_chroma_collection()
         except Exception:

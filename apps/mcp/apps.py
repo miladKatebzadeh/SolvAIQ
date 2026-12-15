@@ -13,7 +13,7 @@ class McpConfig(AppConfig):
         # Celery prefork children warm Laya on their first diagnostic task.
         if any(command in sys.argv for command in ('worker', 'beat', 'inspect', 'control')) or 'celery' in os.path.basename(sys.argv[0]):
             return
-        if any(command in sys.argv for command in ('migrate', 'makemigrations', 'test', 'collect_telemetry', 'collectstatic', 'run_diagnostics_worker', 'queue_knowledge_index', 'prune_knowledge_vectors', 'validate_runtime')):
+        if any(command in sys.argv for command in ('migrate', 'makemigrations', 'test', 'collect_telemetry', 'collectstatic', 'run_diagnostics_worker', 'queue_knowledge_index', 'prune_knowledge_vectors', 'validate_runtime', 'evaluate_rag')):
             return
         if 'runserver' in sys.argv and os.environ.get('RUN_MAIN') != 'true':
             return
