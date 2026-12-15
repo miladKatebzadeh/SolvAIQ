@@ -10,7 +10,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from django.conf import settings
 from .feedback import guidance
-from . import remediation_rehearsal, remediation_preflight, remediation_dispatch
+from . import remediation_rehearsal, remediation_preflight, remediation_dispatch, recovery_escalation
 from .models import DiagnosticJob
 from .views import operator_view
 from .workflow import (WorkflowConflict, actions_for, current_policy, effective_state, eligible, enabled,
@@ -142,7 +142,8 @@ def plan_detail(request, pk):
             and bool(plan.report_snapshot.get('action_candidates'))),
         'events': plan.events.all(), 'rehearsal': remediation_rehearsal.panel(plan, request.user),
         'preflight': remediation_preflight.panel(plan, request.user),
-        'live_dispatch': remediation_dispatch.panel(plan, request.user)})
+        'live_dispatch': remediation_dispatch.panel(plan, request.user),
+        'recovery_escalation': recovery_escalation.panel(plan, request.user)})
 
 
 @operator_view
@@ -225,3 +226,20 @@ def plan_dispatch(request,pk):
         return render(request,'dashboard/plan_error.html',{'pk':pk,'error':str(exc)},status=409)
     messages.info(request,'Live restart request: '+row.status+'. This is not proof of execution or recovery.')
     return redirect('dashboard:plan_detail',pk=pk)
+
+
+@operator_view
+@require_POST
+def plan_escalation(request, pk):
+    _available()
+    get_object_or_404(visible(request.user), pk=pk)
+    if request.POST.get('confirm') != 'acknowledge':
+        return render(request, 'dashboard/plan_error.html', {'pk': pk,
+            'error': 'Explicit acknowledgement is required.'}, status=400)
+    try:
+        recovery_escalation.acknowledge(request.user, pk, request.POST.get('revision', ''),
+            request.POST.get('note', ''))
+    except WorkflowConflict as exc:
+        return render(request, 'dashboard/plan_error.html', {'pk': pk, 'error': str(exc)}, status=409)
+    messages.info(request, 'Failure handoff acknowledged. No rollback, restart, recovery claim or fence release.')
+    return redirect('dashboard:plan_detail', pk=pk)

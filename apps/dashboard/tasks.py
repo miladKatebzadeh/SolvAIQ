@@ -149,4 +149,7 @@ def expire_workflow_plans():
 @shared_task(name='opshub.workflow.verify', ignore_result=True, soft_time_limit=40, time_limit=50)
 def verify_workflow_recovery():
     from .workflow import verify_due
-    return verify_due()
+    from .recovery_escalation import sweep
+    count = verify_due()
+    sweep()
+    return count

@@ -179,3 +179,18 @@ class RemediationDispatch(models.Model):
             models.UniqueConstraint(fields=['container_id'], condition=models.Q(claimed_at__isnull=False),
                 name='dashboard_dispatch_container_once'),
         ]
+
+
+class RecoveryEscalation(models.Model):
+    """Immutable failure snapshot and one independent acknowledgement; no action grant."""
+    dispatch = models.OneToOneField(RemediationDispatch, on_delete=models.PROTECT, related_name='escalation')
+    reason = models.CharField(max_length=32)
+    snapshot = models.JSONField()
+    revision = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_note = models.TextField(blank=True)
+
+    class Meta:
+        permissions = [('review_recoveryescalation', 'Can acknowledge live recovery escalation')]
