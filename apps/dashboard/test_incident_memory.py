@@ -81,6 +81,7 @@ class IncidentMemoryTests(TestCase):
         self.confirmed()
         self.assertEqual(retrieve(self.job(),self.owner)['cases'],[])
         self.recur()
+        before=list(PlanEvent.objects.filter(plan=self.plan).values_list('pk','from_state','to_state','digest'))
         data=retrieve(self.job(),self.owner)
         self.assertEqual(data['status'],'matched')
         self.assertEqual(data['cases'][0]['plan_id'],self.plan.pk)
@@ -88,7 +89,8 @@ class IncidentMemoryTests(TestCase):
         self.assertEqual(data['cases'][0]['recorded_action_kinds'],['review_evidence'])
         self.assertNotIn('PRIVATE',json.dumps(data))
         self.assertNotIn('memory-owner',json.dumps(data))
-        self.assertEqual(PlanEvent.objects.filter(plan=self.plan).count(),5)
+        self.assertEqual(list(PlanEvent.objects.filter(plan=self.plan).values_list('pk','from_state','to_state','digest')),before)
+        self.assertEqual(PlanEvent.objects.filter(plan=self.plan,from_state='verify',to_state='verification_passed').count(),1)
 
     def test_failed_outcome_excluded_even_with_recovery(self):
         self.confirmed(passed=False)
