@@ -106,12 +106,20 @@ def diagnose_job(job_id):
         memory = retrieve(job, job.owner)
         if memory is not None:
             extra['incident_memory'] = memory
+    if incident and settings.OPSHUB_RAG_GRAPH_ENABLED:
+        from apps.knowledge.graph_retrieval import retrieve
+        graph = retrieve(job, job.owner)
+        if graph is not None:
+            extra['graph_context'] = graph
     result = diagnose(prompt, allow_remediation=False, resource_scope=scope,
         routing_message=routing, observed_at=observed_at, **extra)
     report = _report(result)
     for key in ('mcp_evidence', 'incident_memory'):
         if key in extra:
             report[key] = extra[key]
+    if 'graph_context' in extra:
+        from apps.knowledge.graph_retrieval import audit_projection
+        report['graph_context'] = audit_projection(extra['graph_context'])
     if review_scope:
         report['review_scope'] = review_scope
         if settings.OPSHUB_CONTROLLED_WORKFLOW_ENABLED and report['engine_status'] == 'ok':

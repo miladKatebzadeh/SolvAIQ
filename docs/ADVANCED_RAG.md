@@ -425,3 +425,56 @@ require labeled recurrence evaluations. Document-level evaluate_rag
 does not evaluate incident memory. Tests use the real workflow, recovery
 telemetry and independently recorded pass, owner and occurrence isolation,
 integrity/policy checks and diagnostic integration.
+
+
+## 8.5.8 — declared dependency graph retrieval
+
+Initial GraphRAG increment: a versioned, deployment-owned directed
+dependency graph, exact incident-source/resource matching, bounded upstream
+BFS, and lexical retrieval within explicitly linked runbooks. No external
+graph database, migration, automatic discovery or model-generated graph.
+Not a live service topology, global GraphRAG index or causal inference.
+
+Enable only on local controlled Django AI Lab:
+```dotenv
+OPSHUB_RAG_GRAPH_ENABLED=1
+OPSHUB_RAG_GRAPH_JSON={"version":1,"nodes":[{"id":"api","source":"docker","resource":"api","document_ids":[42]},{"id":"db","source":"docker","resource":"postgres","document_ids":[57]}],"edges":[{"from":"api","to":"db","relation":"depends_on"}]}
+```
+Example IDs/resources are placeholders. Set OPSHUB_DJANGO_UI_ENABLED=1
+and OPSHUB_CONTROLLED_WORKFLOW_ENABLED=1. Restart processes.
+The operator must curate and review actual dependency directions and
+document bindings. Use non-sensitive aliases as node IDs. Config is
+validated on retrieval; malformed configuration fails the analysis rather
+than inventing links. Hosted and unlinked jobs are excluded. Caller
+must own the diagnostic job, be an authorized workflow proposer and
+hold explicit knowledge-document, knowledge-collection and incident
+view permissions. No cross-owner historical jobs, other incidents'
+reports or raw telemetry are queried. Related resource names are not
+projected; only declared node aliases and edges.
+
+Limits: 64 KiB configuration, 100 nodes, 200 edges, 8 document bindings
+per node; no duplicate identities, dangling edges or self-edges.
+Traverse outgoing depends_on links only, max two hops and 12 nodes,
+cycle-safe, deterministic shortest discovery path. Output is the
+bounded BFS tree, not every edge in the full graph. Consider up to
+12 linked active documents (max 262144 characters each). Current SQL
+archive/collection visibility is checked. Require a direct non-generic
+query/title token match in the actual chunk body; choose one best whole
+chunk per document (max 1200 chars), top three by matched-term count,
+hop distance and stable IDs. No model inference, graph-side embedding
+or additional vector queries. The regular RAG ranks and evidence
+remain unchanged. This simple lexical gate can still miss relevant
+documents or include false matches; there is no claim of improved
+retrieval accuracy.
+
+Separate prompt packet includes the bounded graph and linked reference
+passages, explicitly not observed telemetry or authorization. The
+job result stores aliases, edges, document/chunk IDs, paths and
+SHA-256 digests, not copies of linked passages. The existing model
+report can paraphrase references as with ordinary RAG. Current SQL
+visibility is not a cross-store transaction, and saved job metadata
+is a historical snapshot. No automatic action, root-cause inference,
+failure propagation, current health claim, or graph updates.
+Evaluation of graph-linked references and causal accuracy is a separate
+task; existing document-level evaluate_rag is unchanged. No production
+topology or labeled graph benchmark supplied.
