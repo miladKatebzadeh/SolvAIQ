@@ -1,7 +1,9 @@
 from datetime import timedelta
 from unittest.mock import patch
 
+from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
+from django.core.exceptions import PermissionDenied
 from django.test import TestCase, SimpleTestCase, override_settings
 from django.utils import timezone
 
@@ -32,7 +34,9 @@ class ProjectionTests(SimpleTestCase):
 class LiveRecoveryTests(LiveFixture, TestCase):
     def setUp(self):
         super().setUp()
-        self.reviewer.user_permissions.add(Permission.objects.get(codename='verify_remediationplan'))
+        # A distinct verification actor avoids reusing a user with cached permissions.
+        self.verifier = get_user_model().objects.create_user('live-recovery-verifier', is_staff=True)
+        self.verifier.user_permissions.add(Permission.objects.get(codename='verify_remediationplan'))
         # Test the recovery workflow on SQLite too. Actual live claims remain
         # PostgreSQL-only; this fixture mocks the availability gate and transport.
         with patch.object(live, 'available', return_value=True):
@@ -81,8 +85,12 @@ class LiveRecoveryTests(LiveFixture, TestCase):
         self.plan.refresh_from_db()
         self.assertEqual(self.plan.state, 'verify')
         with patch('django.utils.timezone.now', return_value=self.at(181)):
-            self.assertIn('pass', dict(actions_for(self.plan, self.reviewer)))
-            result = transition(self.reviewer, self.plan.pk, action='pass', expected_state='verify',
+            self.assertNotIn('pass', dict(actions_for(self.plan, self.reviewer)))
+            with self.assertRaises(PermissionDenied):
+                transition(self.reviewer, self.plan.pk, action='pass', expected_state='verify',
+                    expected_digest=self.plan.digest, note='Not a verifier')
+            self.assertIn('pass', dict(actions_for(self.plan, self.verifier)))
+            result = transition(self.verifier, self.plan.pk, action='pass', expected_state='verify',
                 expected_digest=self.plan.digest, note='Independent review')
         self.assertEqual(result.state, 'verification_passed')
 
@@ -112,7 +120,7 @@ class LiveRecoveryTests(LiveFixture, TestCase):
         with self.settings(OPSHUB_RECOVERY_VERIFICATION_ENABLED=False):
             with patch('django.utils.timezone.now', return_value=self.at(280)):
                 with self.assertRaises(WorkflowConflict):
-                    transition(self.reviewer, self.plan.pk, action='pass', expected_state='verify',
+                    transition(self.verifier, self.plan.pk, action='pass', expected_state='verify',
                         expected_digest=self.plan.digest, note='Not enough evidence')
         self.check.refresh_from_db()
         self.assertEqual(self.check.status, 'unknown')
@@ -120,7 +128,7 @@ class LiveRecoveryTests(LiveFixture, TestCase):
     def test_missing_check_cannot_bypass_live_gate(self):
         self.check.delete()
         self.plan.refresh_from_db()
-        self.assertNotIn('pass', dict(actions_for(self.plan, self.reviewer)))
+        self.assertNotIn('pass', dict(actions_for(self.plan, self.verifier)))
         with self.assertRaises(WorkflowConflict):
-            transition(self.reviewer, self.plan.pk, action='pass', expected_state='verify',
+            transition(self.verifier, self.plan.pk, action='pass', expected_state='verify',
                 expected_digest=self.plan.digest, note='Missing evidence')
