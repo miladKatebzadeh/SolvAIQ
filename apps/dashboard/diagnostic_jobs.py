@@ -91,9 +91,21 @@ def diagnose_job(job_id):
         observed_at = None
     from .workflow import incident_scope
     review_scope = incident_scope(incident) if incident else None
+    extra = {}
+    if incident and settings.OPSHUB_DIAGNOSTIC_MCP_ENABLED and settings.OPSHUB_CONTROLLED_WORKFLOW_ENABLED:
+        from apps.mcp.standard_client import collect
+        extra['mcp_evidence'] = collect(incident.pk, {**review_scope, 'status': incident.status})
+        # Access may have been revoked while the MCP subprocess was active.
+        job.owner.refresh_from_db()
+        for key in ('_perm_cache', '_user_perm_cache', '_group_perm_cache'):
+            job.owner.__dict__.pop(key, None)
+        if not (job.owner.is_active and job.owner.is_staff and job.owner.has_perm('dashboard.add_diagnosticjob')):
+            raise PermissionError('Operator access revoked.')
     result = diagnose(prompt, allow_remediation=False, resource_scope=scope,
-        routing_message=routing, observed_at=observed_at)
+        routing_message=routing, observed_at=observed_at, **extra)
     report = _report(result)
+    if extra:
+        report['mcp_evidence'] = extra['mcp_evidence']
     if review_scope:
         report['review_scope'] = review_scope
         if settings.OPSHUB_CONTROLLED_WORKFLOW_ENABLED and report['engine_status'] == 'ok':

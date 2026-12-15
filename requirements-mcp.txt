@@ -2,3 +2,6 @@
 mcp>=1.30,<2
 psycopg2-binary>=2.9,<3
 httpx>=0.28,<1
+PyJWT[crypto]>=2.10,<3
+uvicorn>=0.34,<1
+redis>=5,<7

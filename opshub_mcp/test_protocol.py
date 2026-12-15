@@ -151,3 +151,45 @@ class ProtocolTests(unittest.TestCase):
                         denied = await session.call_tool('get_live_observation', {'incident_id': self.denied})
                         self.assertTrue(denied.isError)
         anyio.run(run)
+
+
+    def test_internal_client_real_protocol_scoped_child_and_job(self):
+        from unittest.mock import patch
+        from apps.mcp.standard_client import child_config, collect
+        scope = {'source': 'docker', 'resource': 'api', 'status': 'open',
+            'severity': 'high', 'occurrences': 1}
+        env = {'OPSHUB_MCP_ENABLED': '1', 'OPSHUB_MCP_INCIDENT_IDS': f'{self.docker},{self.jenkins}',
+            'OPSHUB_MCP_LIVE_ENABLED': '0', 'OPSHUB_WORKSPACE_ID': '',
+            'DJANGO_SECRET_KEY': 'not-for-child', 'OPSHUB_MCP_JENKINS_TOKEN': 'not-for-child'}
+        with patch.dict(os.environ, env):
+            child, provider = child_config(self.docker, scope)
+            self.assertEqual(child['OPSHUB_MCP_INCIDENT_IDS'], str(self.docker))
+            self.assertIsNone(provider)
+            self.assertNotIn('DJANGO_SECRET_KEY', child)
+            self.assertNotIn('OPSHUB_MCP_JENKINS_TOKEN', child)
+            self.assertEqual(collect(self.denied, scope)['status'], 'not_configured')
+            bundle = collect(self.docker, scope)
+            self.assertEqual(bundle['status'], 'ok')
+            self.assertEqual(bundle['observations']['get_resource_observation']['status'], 'running')
+            self.assertNotIn('SECRET', json.dumps(bundle))
+            self.assertEqual(collect(self.docker, {**scope, 'occurrences': 2})['status'], 'unavailable')
+
+            # Exercise the real worker entry point with only LLM inference mocked.
+            import django
+            os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
+            django.setup()
+            from django.contrib.auth import get_user_model
+            from django.test import override_settings
+            from apps.dashboard.models import DiagnosticJob
+            from apps.dashboard.diagnostic_jobs import diagnose_job
+            from apps.incidents.models import Incident
+            operator = get_user_model().objects.create_superuser('mcp-ci-operator', password='ci-only')
+            job = DiagnosticJob.objects.create(owner=operator, incident=Incident.objects.get(pk=self.docker),
+                question='Analyze failure')
+            with override_settings(OPSHUB_DJANGO_UI_ENABLED=True, OPSHUB_CONTROLLED_WORKFLOW_ENABLED=True,
+                    OPSHUB_DIAGNOSTIC_MCP_ENABLED=True), patch(
+                    'apps.dashboard.diagnostic_jobs.diagnose', return_value={'engine_status': 'offline'}) as diagnose:
+                report = diagnose_job(job.pk)
+            self.assertEqual(report['mcp_evidence']['status'], 'ok')
+            self.assertFalse(diagnose.call_args.kwargs['allow_remediation'])
+            self.assertEqual(diagnose.call_args.kwargs['mcp_evidence'], report['mcp_evidence'])

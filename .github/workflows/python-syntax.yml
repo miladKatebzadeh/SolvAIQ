@@ -38,12 +38,25 @@ jobs:
           DB_NAME: /tmp/revive-ci.sqlite3
         run: |
           python manage.py check
-          python manage.py makemigrations dashboard knowledge collector --check --dry-run
+          python manage.py makemigrations dashboard knowledge collector audit --check --dry-run
           python manage.py test apps.mcp.tests_incident_chat apps.mcp.tests_source_evidence apps.mcp.tests_incident_context apps.mcp.tests_diagnostic_reporting apps.mcp.tests_trace_presentation apps.dashboard apps.incidents.test_api apps.knowledge.tests apps.knowledge.test_index_queue apps.knowledge.test_pdf_jobs apps.knowledge.test_vector_prune apps.collector.test_celery_cycle --noinput
 
   celery-redis:
     runs-on: ubuntu-latest
     services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: opshub
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: opshub_celery_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U opshub -d opshub_celery_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
       redis:
         image: redis:7.4-alpine
         ports:
@@ -59,10 +72,17 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install diagnostic worker dependencies
-        run: python -m pip install "Django>=5.1,<6.0" "djangorestframework>=3.15" "django-cors-headers>=4.4" "requests>=2.32" "PyYAML>=6.0" "python-dotenv>=1.0" "whitenoise>=6.8,<7" "cryptography>=43,<50" "celery[redis]>=5.5,<6" "pypdf>=5.0"
+        run: python -m pip install "Django>=5.1,<6.0" "djangorestframework>=3.15" "django-cors-headers>=4.4" "requests>=2.32" "PyYAML>=6.0" "python-dotenv>=1.0" "whitenoise>=6.8,<7" "cryptography>=43,<50" "celery[redis]>=5.5,<6" "pypdf>=5.0" psycopg2-binary
       - name: Real Redis broker and Celery consumer smoke test
         env:
           OPSHUB_TEST_REDIS: '1'
+          OPSHUB_TEST_POSTGRES: '1'
+          DB_ENGINE: django.db.backends.postgresql
+          DB_HOST: 127.0.0.1
+          DB_PORT: '5432'
+          DB_NAME: opshub_celery_ci
+          DB_USER: opshub
+          DB_PASSWORD: ci-only-password
           OPSHUB_DISABLE_LAYA: '1'
           OPSHUB_DISABLE_COLLECTOR: '1'
           OPSHUB_DIAGNOSTIC_BACKEND: celery
