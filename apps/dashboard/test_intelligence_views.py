@@ -49,7 +49,12 @@ class IntelligenceTests(Fixture,TestCase):
         with self.settings(OPSHUB_INTELLIGENCE_DASHBOARD_ENABLED=False):
             self.assertEqual(self.client.get(self.url).status_code,404)
         with patch.dict('os.environ',{'OPSHUB_WORKSPACE_ID':'hosted'}):
-            self.assertEqual(self.client.get(self.url).status_code,404)
+            # Hosted request guards may reject before the local UI view (403).
+            # Both layers must deny access; neither may render or mutate data.
+            self.assertIn(self.client.get(self.url).status_code,(403,404))
+            self.assertIn(self.client.post(reverse('dashboard:intelligence_capture'),
+                {'confirm':'yes'}).status_code,(403,404))
+            self.assertEqual(MLSignalRecord.objects.count(),0)
 
     def test_overview_filters_own_jobs_and_get_no_mutation(self):
         capture()
