@@ -1,0 +1,16 @@
+{% extends 'dashboard/base.html' %}
+{% block title %}Controlled configuration rollback | OpsHub{% endblock %}
+{% block content %}
+<h1>Controlled configuration rollback</h1><section class="panel">
+<p>Non-production only. This workflow changes and restores only the persisted OpsHub tool_timeout setting (5–180 seconds), not Docker/Jenkins state. Independent approval is required for apply and restore. The emergency stop blocks both writes. Existing settings writers can invalidate the case.</p>
+{% if setting %}<p>Current value: {{ setting.value }} seconds · Revision {{ setting.revision }}</p>{% else %}<p>Explicit persisted setting required.</p>{% endif %}
+{% if can_propose and setting %}<form method="post">{% csrf_token %}
+<input type="hidden" name="action" value="propose"><input type="hidden" name="before" value="{{ setting.value }}"><input type="hidden" name="version" value="{{ setting.revision }}">
+<label>Proposed timeout (seconds)<input type="number" name="after" min="5" max="180" required></label>
+<label><input type="checkbox" name="confirm" value="config_only" required> Configuration only; independent approval required</label><button type="submit">Propose change</button></form>{% endif %}</section>
+{% for row, actions in rows %}<section class="panel"><h2>Case #{{ row.pk }} · {{ row.state }}</h2><p>{{ row.snapshot.before }} → {{ row.snapshot.after }} seconds · Owner {{ row.owner.get_username }} · Current stage expires {{ row.expires_at }}</p>
+{% if actions %}<form method="post">{% csrf_token %}<input type="hidden" name="case" value="{{ row.pk }}"><input type="hidden" name="revision" value="{{ row.revision }}">
+<label><input type="checkbox" name="confirm" value="config_only" required> Confirm configuration-only decision</label>
+{% for action in actions %}<button type="submit" name="action" value="{{ action }}">{{ action }}</button>{% endfor %}</form>{% endif %}</section>{% empty %}<p>No cases.</p>{% endfor %}
+<nav>{% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Previous</a>{% endif %} Page {{ page.number }} {% if page.has_next %}<a href="?page={{ page.next_page_number }}">Next</a>{% endif %}</nav>
+{% endblock %}

@@ -26,6 +26,7 @@ class MCPToolVersion(models.Model):
 class SystemSetting(models.Model):
     key = models.CharField(max_length=255, unique=True)
     value = models.TextField()
+    revision = models.PositiveBigIntegerField(default=0)
 
     class Meta:
         db_table = 'mcp_systemsetting'
@@ -49,4 +50,5 @@ def set_setting(key, value):
     if key in ('jenkins_token', 'langfuse_secret_key') and stored:
         from apps.mcp.secrets import encrypt_secret
         stored = encrypt_secret(stored)
+    # PostgreSQL trigger owns revision increments, including direct SQL/ORM updates.
     SystemSetting.objects.update_or_create(key=key, defaults={'value': stored})
