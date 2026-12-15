@@ -13,7 +13,7 @@ from apps.incidents.services import incident_fingerprint
 from .models import HealingAssessment, RemediationStopControl
 from .test_remediation_dispatch import CONFIG, LiveFixture
 from . import healing_policy as policy, remediation_dispatch as live, remediation_gateway as gateway
-from .workflow import incident_scope, _digest, WorkflowConflict
+from .workflow import incident_scope, WorkflowConflict
 
 RULE = {'min_score': 90, 'cooldown_minutes': 30, 'daily_budget': 2, 'failure_limit': 1}
 RULES = json.dumps({'docker': {'api': RULE}})
@@ -21,16 +21,12 @@ RULES = json.dumps({'docker': {'api': RULE}})
 
 @override_settings(**{**CONFIG, 'OPSHUB_HEALING_POLICY_ENABLED': True, 'OPSHUB_HEALING_POLICY': RULES})
 class HealingTests(LiveFixture, TestCase):
+    # Bind the correct incident identity before the diagnostic and approved
+    # plan are created. Never rewrite an already approved plan or event digest.
+    fixture_fingerprint = incident_fingerprint('docker', 'api', 'container_healthcheck')
+
     def setUp(self):
         super().setUp()
-        self.incident.fingerprint = incident_fingerprint('docker', 'api', 'container_healthcheck')
-        self.incident.save(update_fields=['fingerprint'])
-        self.job.result['review_scope'] = incident_scope(self.incident)
-        self.job.save(update_fields=['result'])
-        self.plan.scope = incident_scope(self.incident)
-        self.plan.digest = _digest(self.plan)
-        self.plan.save(update_fields=['scope', 'digest'])
-        self.plan.events.update(digest=self.plan.digest)
         now = timezone.now()
         self.observation = {'version': 1, 'container_id': 'a'*64, 'environment': 'staging',
             'started_at': '2026-01-01T00:00:00.123456789Z',

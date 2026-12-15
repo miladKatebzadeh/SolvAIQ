@@ -28,6 +28,8 @@ CONFIG=dict(OPSHUB_DJANGO_UI_ENABLED=True,OPSHUB_CONTROLLED_WORKFLOW_ENABLED=Tru
 
 
 class Fixture:
+    fixture_fingerprint = 'rehearsal-api'
+
     def setUp(self):
         super().setUp()
         env=patch.dict(os.environ,{'OPSHUB_WORKSPACE_ID':'','OPSHUB_API_KEY':''})
@@ -44,7 +46,7 @@ class Fixture:
         self.owner.groups.add(Group.objects.create(name='OpsHub Change Operators'))
         self.reviewer.groups.add(Group.objects.create(name='OpsHub Change Reviewers'))
         now=timezone.now()
-        self.incident=Incident.objects.create(source='docker',resource='api',fingerprint='rehearsal-api',
+        self.incident=Incident.objects.create(source='docker',resource='api',fingerprint=self.fixture_fingerprint,
             title='Observed failure',first_seen=now,last_seen=now)
         self.job=DiagnosticJob.objects.create(owner=self.owner,incident=self.incident,
             question='Analyze',status='complete',finished_at=now,
