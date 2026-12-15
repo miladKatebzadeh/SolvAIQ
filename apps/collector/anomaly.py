@@ -57,6 +57,7 @@ def advance(history, sample):
 
 
 def record(name, identity, payload):
+    from django.conf import settings
     from django.db import transaction
     from .models import DockerBaseline
 
@@ -69,5 +70,8 @@ def record(name, identity, payload):
         if row.identity != identity or (at - row.observed_at).total_seconds() > 7200:
             row.history = []
         row.history, row.result = advance(row.history, {k: payload[k] for k in FLOORS})
+        if getattr(settings, 'OPSHUB_ISOLATION_FOREST_ENABLED', False) and len(row.history) == WINDOW:
+            from .isolation import evaluate
+            row.result['isolation_forest'] = evaluate(row.history[:REFERENCE], row.history[-1])
         row.identity, row.observed_at = identity, at
         row.save()

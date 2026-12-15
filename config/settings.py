@@ -270,3 +270,4 @@ if OPSHUB_RAG_GRAPH_ENABLED and (not OPSHUB_CONTROLLED_WORKFLOW_ENABLED
         or not OPSHUB_DJANGO_UI_ENABLED or os.getenv('OPSHUB_WORKSPACE_ID') or not OPSHUB_RAG_GRAPH_JSON):
     raise RuntimeError('Graph retrieval requires local controlled workflow and graph configuration.')
 OPSHUB_STATISTICAL_ANOMALY_ENABLED = os.getenv('OPSHUB_STATISTICAL_ANOMALY_ENABLED', '0') == '1'
+OPSHUB_ISOLATION_FOREST_ENABLED = os.getenv('OPSHUB_ISOLATION_FOREST_ENABLED', '0') == '1'
