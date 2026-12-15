@@ -312,3 +312,11 @@ if OPSHUB_BLAST_RADIUS_ENABLED and (not OPSHUB_RAG_GRAPH_ENABLED
 OPSHUB_INTELLIGENCE_DASHBOARD_ENABLED = os.getenv('OPSHUB_INTELLIGENCE_DASHBOARD_ENABLED', '0') == '1'
 if OPSHUB_INTELLIGENCE_DASHBOARD_ENABLED and not OPSHUB_ML_INCIDENT_ENABLED:
     raise RuntimeError('Unified intelligence dashboard requires local controlled ML incident review.')
+
+
+# Simulation-only remediation authorization foundation. No live executor exists.
+OPSHUB_REMEDIATION_REHEARSAL_ENABLED = os.getenv('OPSHUB_REMEDIATION_REHEARSAL_ENABLED', '0') == '1'
+OPSHUB_REMEDIATION_REHEARSAL_TARGETS = os.getenv('OPSHUB_REMEDIATION_REHEARSAL_TARGETS', '{}')
+if OPSHUB_REMEDIATION_REHEARSAL_ENABLED and (not OPSHUB_CONTROLLED_WORKFLOW_ENABLED
+        or not OPSHUB_DJANGO_UI_ENABLED or os.getenv('OPSHUB_WORKSPACE_ID')):
+    raise RuntimeError('Remediation rehearsal requires the local controlled workflow.')
