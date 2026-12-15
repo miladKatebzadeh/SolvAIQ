@@ -212,6 +212,10 @@ def _postgres_candidates(query, limit=80, *, advanced=False):
         rows = rows.annotate(_prefilter=score).order_by("-_prefilter", "-updated_at", "pk")[:limit]
     else:
         rows = rows.order_by("-updated_at")[:limit]
+    return _document_candidates(rows, terms, advanced=advanced)
+
+
+def _document_candidates(rows, terms, *, advanced):
     candidates = []
     for row in rows:
         metadata = row.metadata if isinstance(row.metadata, dict) else {}
@@ -284,9 +288,10 @@ def _score_candidate(candidate, query_terms, incident_family):
     return candidate
 
 
-def retrieve_runbooks(query, incident_family=None, limit=3, *, advanced=None, use_vector=True):
+def retrieve_runbooks(query, incident_family=None, limit=3, *, advanced=None, use_vector=True, lexical_index=None):
     """Hybrid metadata-aware retrieval with a lexical relevance gate."""
     advanced = settings.OPSHUB_RAG_BM25_ENABLED if advanced is None else advanced
+    indexed = advanced and (settings.OPSHUB_RAG_LEXICAL_INDEX_ENABLED if lexical_index is None else lexical_index)
     limit = max(1, int(limit))
     if advanced:
         limit = min(limit, 50)
@@ -299,6 +304,7 @@ def retrieve_runbooks(query, incident_family=None, limit=3, *, advanced=None, us
             "candidate_count": 0,
             "filters": [],
             **({"ranking": {"algorithm": "bm25_rrf_v1", "idf_scope": "candidate_pool",
+                "lexical_candidate_backend": "postgres_fts_gin_v1" if indexed else "substring",
                 "vector_weight": 0.4, "lexical_weight": 0.6, "rrf_k": bm25.RRF_K}} if advanced else {}),
         }
 
@@ -332,7 +338,11 @@ def retrieve_runbooks(query, incident_family=None, limit=3, *, advanced=None, us
                 return not item.get('index_revision')
             return state == 'ready' and str(revision) == item.get('index_revision')
         chroma_candidates = [item for item in chroma_candidates if valid_revision(item)]
-    postgres_candidates = _postgres_candidates(query, advanced=True) if advanced else _postgres_candidates(query)
+    if indexed:
+        from apps.knowledge.lexical_index import candidates as indexed_documents
+        postgres_candidates = _document_candidates(indexed_documents(query_terms), query_terms, advanced=True)
+    else:
+        postgres_candidates = _postgres_candidates(query, advanced=True) if advanced else _postgres_candidates(query)
     if advanced:
         candidates = bm25.rank_candidates(chroma_candidates, postgres_candidates, query_terms,
             _STOPWORDS, lambda item: _family_match(item, incident_family))
@@ -363,6 +373,7 @@ def retrieve_runbooks(query, incident_family=None, limit=3, *, advanced=None, us
         "filters": {key: list(family_config.get(key, ())) for key in ("section", "component")}}
     if advanced:
         response["ranking"] = {"algorithm": "bm25_rrf_v1", "idf_scope": "candidate_pool",
+            "lexical_candidate_backend": "postgres_fts_gin_v1" if indexed else "substring",
             "vector_weight": 0.4, "lexical_weight": 0.6, "rrf_k": bm25.RRF_K}
     return response
 

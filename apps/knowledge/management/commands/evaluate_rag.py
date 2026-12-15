@@ -25,6 +25,7 @@ class Command(BaseCommand):
         parser.add_argument('--k', type=int, default=5)
         parser.add_argument('--repeats', type=int, default=1)
         parser.add_argument('--include-vector', action='store_true')
+        parser.add_argument('--indexed', action='store_true', help='Use PostgreSQL GIN candidates for BM25.')
 
     def handle(self, *args, **options):
         if os.getenv('OPSHUB_WORKSPACE_ID'):
@@ -39,8 +40,12 @@ class Command(BaseCommand):
             before = label_snapshot(ids)
             if set(before) != ids:
                 raise EvaluationError('Dataset references unavailable or archived documents.')
+            if options['indexed']:
+                from apps.knowledge.lexical_index import index_ready
+                if not index_ready():
+                    raise EvaluationError('Indexed evaluation requires a valid PostgreSQL GIN index.')
             report = evaluate(cases, retrieve_runbooks, k=options['k'],
-                repeats=options['repeats'], use_vector=options['include_vector'])
+                repeats=options['repeats'], use_vector=options['include_vector'], indexed=options['indexed'])
             changed = before != label_snapshot(ids)
         except (OSError, EvaluationError):
             raise CommandError('Invalid evaluation input or unavailable labels. See docs/ADVANCED_RAG.md.') from None

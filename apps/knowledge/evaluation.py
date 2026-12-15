@@ -122,11 +122,13 @@ def summary(rows, mode):
         'source_counts': dict(sorted(sources.items()))}
 
 
-def evaluate(cases, retrieve, *, k=5, repeats=1, use_vector=False):
+def evaluate(cases, retrieve, *, k=5, repeats=1, use_vector=False, indexed=False):
     if type(k) is not int or not 1 <= k <= MAX_K or type(repeats) is not int or not 1 <= repeats <= 5:
         raise EvaluationError('k must be 1–25 and repeats 1–5.')
     if type(use_vector) is not bool:
         raise EvaluationError('Invalid vector mode.')
+    if type(indexed) is not bool:
+        raise EvaluationError('Invalid indexed mode.')
     rows = []
     for case_no, case in enumerate(cases):
         row = {'id': case['id'], 'incident_family': case['incident_family'],
@@ -139,7 +141,8 @@ def evaluate(cases, retrieve, *, k=5, repeats=1, use_vector=False):
                 start = perf_counter()
                 try:
                     result = retrieve(case['query'], incident_family=case['incident_family'],
-                        limit=2*k, advanced=mode == 'bm25', use_vector=use_vector)
+                        limit=2*k, advanced=mode == 'bm25', use_vector=use_vector,
+                        lexical_index=indexed and mode == 'bm25')
                     elapsed = (perf_counter()-start)*1000
                     if not isinstance(result, dict) or result.get('source') not in SOURCES:
                         raise EvaluationError('Invalid retrieval result.')
@@ -168,7 +171,7 @@ def evaluate(cases, retrieve, *, k=5, repeats=1, use_vector=False):
     delta['negative_abstention_rate'] = round(fmean(int(r['bm25']['metrics']['abstained'])-
         int(r['legacy']['metrics']['abstained']) for r in negatives), 6) if negatives else None
     return {'version': VERSION, 'k': k, 'chunk_fetch_limit': 2*k, 'repeats': repeats,
-        'vector_requested': use_vector, 'case_count': len(rows),
+        'vector_requested': use_vector, 'indexed_bm25_requested': indexed, 'case_count': len(rows),
         'paired_cases': len(paired), 'paired_positive_cases': len(positives),
         'paired_negative_cases': len(negatives), 'summary': summaries,
         'bm25_minus_legacy': delta, 'cases': rows}
