@@ -1,7 +1,7 @@
 from django.urls import path
 from django.contrib.auth.views import LoginView, LogoutView
 
-from . import views, knowledge_views, ai_views, tool_views, settings_views, workflow_views
+from . import views, knowledge_views, ai_views, tool_views, settings_views, workflow_views, mcp_governance_views
 
 app_name = 'dashboard'
 urlpatterns = [
@@ -26,6 +26,7 @@ urlpatterns = [
     path('workflow/new/<int:job_id>/', workflow_views.plan_create, name='plan_create'),
     path('workflow/<int:pk>/', workflow_views.plan_detail, name='plan_detail'),
     path('workflow/<int:pk>/transition/', workflow_views.plan_transition, name='plan_transition'),
+    path('mcp/governance/', mcp_governance_views.governance, name='mcp_governance'),
     path('tools/', tool_views.tools, name='tools'),
     path('tools/new/', tool_views.tool_form, name='tool_create'),
     path('tools/<int:pk>/', tool_views.tool_detail, name='tool_detail'),

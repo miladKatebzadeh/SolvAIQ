@@ -6,6 +6,8 @@ x-app: &app
   build:
     context: .
     dockerfile: deployments/celery/Dockerfile
+    args:
+      OPSHUB_INSTALL_MCP: ${OPSHUB_INSTALL_MCP:-0}
   env_file: ${OPSHUB_ENV_FILE:-.env.runtime}
   environment:
     DB_ENGINE: django.db.backends.postgresql

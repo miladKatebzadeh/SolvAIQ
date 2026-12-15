@@ -137,3 +137,53 @@ class Store:
                 'note': ('Latest stored observation for the resource name; not necessarily the original failing event or live state.'
                     if source in ('docker', 'jenkins') else
                     'Metric/alert series observation is not exposed until label identity binding is implemented.')}
+
+
+    def get_remediation_status(self, incident_id):
+        """Latest recorded plan only. Never grant approval or derive recovery."""
+        self._authorized(incident_id)
+        with self.cursor() as cursor:
+            incident = self._incident(cursor, incident_id)
+            cursor.execute(
+                'SELECT plan_id, recorded_state, schema_version, created_at, updated_at, expires_at, '
+                'scope_matches, recovery_status, recovery_checked_at, recovery_deadline, '
+                'check_status, check_finished_at, statement_timestamp() AS observed_at '
+                'FROM public.opshub_mcp_workflow_status WHERE incident_id = %s '
+                'ORDER BY created_at DESC, plan_id DESC LIMIT 1', (incident_id,))
+            row = cursor.fetchone()
+            result = {'incident_id': incident_id, 'incident_status': incident['status'],
+                'plan': None, 'execution_authorized': False,
+                'note': 'Recorded workflow state only. Django revalidates policy and permissions. '
+                    'A stored recovery status is not current recovery evidence or authorization.'}
+            if not row:
+                return result
+            row = dict(row)
+            state = row['recorded_state']
+            if state not in ('proposed', 'approved', 'rejected', 'expired', 'cancelled',
+                    'invalidated', 'manual', 'verify', 'verification_passed', 'verification_failed'):
+                raise StoreError('Unknown workflow state.')
+            effective = state
+            if state in ('proposed', 'approved'):
+                if not row['expires_at'] or row['expires_at'] <= row['observed_at']:
+                    effective = 'expired'
+                elif not row['scope_matches'] or incident['status'] == 'resolved':
+                    effective = 'invalidated'
+            recovery = row['recovery_status']
+            if recovery not in (None, 'pending', 'unknown', 'unhealthy', 'observing',
+                    'recovered', 'expired', 'recurred', 'invalid'):
+                recovery = 'unknown'
+            check = row['check_status']
+            if check not in (None, 'ready', 'running', 'complete', 'failed', 'cancelled', 'abandoned'):
+                check = 'unknown'
+            result['plan'] = {
+                'plan_id': row['plan_id'], 'schema_version': row['schema_version'],
+                'recorded_state': state, 'effective_state': effective,
+                'scope_matches': row['scope_matches'] is True,
+                'created_at': stamp(row['created_at']), 'updated_at': stamp(row['updated_at']),
+                'expires_at': stamp(row['expires_at']), 'observed_at': stamp(row['observed_at']),
+                'isolated_check_status': check, 'isolated_check_finished_at': stamp(row['check_finished_at']),
+                'recorded_recovery_status': recovery,
+                'recovery_checked_at': stamp(row['recovery_checked_at']),
+                'recovery_deadline': stamp(row['recovery_deadline']),
+            }
+            return result

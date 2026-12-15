@@ -169,3 +169,256 @@ verify production TLS, network policies or provider RBAC. Internal AI client
 integration, remote transport/authentication, durable call audit, live
 Alertmanager, native Kubernetes collection and controlled mutations remain
 separate phases.
+
+
+## Phase 3 — internal diagnostic MCP client
+
+Install the optional SDK into the diagnostic worker's existing Python environment
+(`python -m pip install -r requirements-mcp.txt`). The web runtime does not need
+the SDK if it only queues jobs. For Compose, set OPSHUB_INSTALL_MCP=1 in .env.runtime and rebuild with
+`docker compose --env-file .env.runtime up -d --build`. This build argument
+installs the optional SDK in the shared image. In a split deployment, inject
+MCP credentials into the diagnostic worker only. The existing Compose env_file
+is shared by application services, so do not place privileged provider credentials
+there if per-process secret isolation is required. The default image behavior
+and Jenkins rollout are unchanged.
+
+Configure the independent MCP reader account and explicit incident ID allowlist
+from phase 1. In the private diagnostic worker environment set:
+```dotenv
+OPSHUB_DJANGO_UI_ENABLED=1
+OPSHUB_CONTROLLED_WORKFLOW_ENABLED=1
+OPSHUB_DIAGNOSTIC_MCP_ENABLED=1
+OPSHUB_MCP_ENABLED=1
+OPSHUB_MCP_INCIDENT_IDS=42,57
+OPSHUB_MCP_DB_DSN=host=127.0.0.1 dbname=opshub user=opshub_mcp_reader
+```
+Use a dedicated secret-managed DSN or `OPSHUB_MCP_PGPASSFILE` pointing to a
+protected PostgreSQL password file. Never use the Django database owner.
+Optional live settings are as in phase 2. Only the provider credentials bound
+to the selected incident are passed to the child. The SDK inherits its normal
+platform-specific safe default environment, not the entire Django environment.
+Keep the Python interpreter, repository and deployment configuration trusted.
+
+A new subprocess per incident-linked AI Lab job uses the official SDK to
+initialize, discover tools, and call a fixed sequence: get_incident, source
+freshness, stored resource observation, optional live observation, then
+get_incident again. The child allowlist contains only that incident, which must
+already be in the deployment allowlist. Source/resource/status/severity and
+occurrence count are compared before and after the calls. This is not an atomic
+snapshot across SQL and external providers, and occurrence count is not a
+cryptographic event identity. No general chat, REST diagnostic route, hosted
+runtime or remediation path is changed.
+
+The client projects returned values into bounded typed fields, discards arbitrary
+text and unknown fields, and gives MCP observations separately to the model
+after the legacy prompt's compaction. The original context builder, Laya,
+RAG and Ollama path remain in place: this is additive evidence integration,
+not a replacement of legacy collectors/provider calls. The original report
+and independently collected MCP observations are persisted together; the
+latter are not model-generated, and remain visible even if Ollama is offline.
+No extra inference call is introduced. Tool choices are deterministic,
+never LLM-controlled. No write tool is called or advertised to the model.
+
+MCP disabled by default. An out-of-scope incident is marked not_configured;
+protocol/config errors are unavailable, individual tool failures may be partial.
+A 30-second anyio cancellation budget and ten-second SDK read timeout limit
+normal calls; process shutdown can add latency. Legacy analysis proceeds when
+MCP is unavailable, with explicit missing evidence status. Do not infer health
+or recovery from an absent series, missing evidence or successful tool call.
+Local/hosted restrictions and existing controlled-workflow execution gates remain.
+
+CI tests mocked failure/projection/authorization paths and a real SDK stdio
+subprocess against disposable PostgreSQL. Real model response quality, live
+provider RBAC/network policies, concurrent workload and production timeouts
+still require acceptance tests. Remote transport/authentication and durable
+per-call audit are later phases.
+
+
+## Phase 4 — authenticated Streamable HTTP
+
+A separate opt-in entry point, `python -m opshub_mcp.http_server`, serves
+the SDK's stateless Streamable HTTP endpoint at /mcp. The stdio server and
+internal client are unchanged. This server is an OAuth resource server, not
+an authorization server. Use a trusted external issuer that issues RFC 9068
+style RS256 JWT access tokens for machine clients. The operator installs the
+issuer's RSA public key (at least 2048 bits); no signing key or client secret
+belongs on OpsHub. It does not fetch arbitrary JWKS or follow token header URLs.
+
+Example deployment environment, in a separate private process:
+```dotenv
+OPSHUB_MCP_ENABLED=1
+OPSHUB_MCP_INCIDENT_IDS=42,57
+OPSHUB_MCP_HTTP_ENABLED=1
+OPSHUB_MCP_HTTP_ISSUER=https://identity.example.internal/
+OPSHUB_MCP_HTTP_RESOURCE=https://mcp.example.internal/mcp
+OPSHUB_MCP_HTTP_PUBLIC_KEY=/etc/opshub/issuer-public.pem
+OPSHUB_MCP_HTTP_CLIENTS={"client-a":{"incident_ids":[42],"allow_live":false},"client-b":{"incident_ids":[57],"allow_live":true}}
+OPSHUB_MCP_HTTP_PORT=8765
+```
+Retain the separate reader DSN and optional live provider configuration from
+earlier phases. Install requirements-mcp.txt. Configure the IdP separately:
+token type at+jwt (or application/at+jwt), alg RS256, exact issuer and sole
+audience equal to the resource URL, integer iat and exp with at most 900
+seconds lifetime, sub equal to registered client_id, and a string scope
+containing opshub:read. Live calls require opshub:live in addition to
+opshub:read and an explicit allow_live client policy. This is intentionally
+machine-to-machine only, not delegated end-user login. Client identifiers
+must be registered in deployment policy and incident IDs must be a subset
+of the global allowlist. Each tool builds a new narrowed store; the server
+never forwards caller tokens to provider APIs. Tool annotations do not grant
+access. The SDK handles protected-resource metadata and 401/403 challenges.
+
+Run:
+```sh
+python -m pip install -r requirements-mcp.txt
+python -m opshub_mcp.http_server
+```
+The process binds ONLY 127.0.0.1. Put a trusted HTTPS reverse proxy on the
+same host in front of it, preserve the canonical external Host and
+Authorization headers, and expose only /mcp and
+/.well-known/oauth-protected-resource/mcp (and any SDK metadata routes
+required by the selected protocol). Do not expose the loopback listener
+directly, add an HTTP forwarding route, or trust arbitrary forwarded headers.
+Terminate TLS at the proxy, restrict network access, cap request headers
+and connection rates there, disable credential logging and keep the proxy
+timeout consistent with provider and SQL limits. No CORS is enabled; Origin,
+when present, must match the canonical HTTPS origin. The SDK additionally
+enforces Host/Origin validation. Clients use the issuer's own OAuth flow
+and send Authorization: Bearer on every request.
+
+Stateless JSON mode avoids cross-client session affinity and server session
+reuse. Request bodies are limited to 64 KiB and five seconds to receive.
+There are eight concurrent request slots, a global process-local token bucket
+(30 burst, 120/min refill) and per-configured-client tool buckets (10 burst,
+30/min refill). Global excess returns HTTP 429; tool excess returns an MCP
+tool error. These are bounded single-process safeguards, not distributed
+quotas or a denial-of-service guarantee. Use one process, a gateway and
+network policy. The synchronous legacy store/connectors can still block an
+event loop during provider calls; load testing and worker isolation remain
+necessary. No per-call durable audit yet.
+
+Public key rotation and client policy changes require restarting the HTTP
+process. Offline JWT validation does not provide immediate IdP revocation;
+use short lifetimes and remove a client from policy/restart when necessary.
+No token issuance, dynamic registration, automatic JWKS refresh, browser
+OAuth UI, refresh token handling, public ingress, TLS configuration of the
+actual deployment or multi-tenant hosted support is supplied. HTTP clients
+must be compatible with the configured issuer and access-token profile.
+The internal AI Lab client continues to use stdio.
+
+CI tests signed tokens, expiration/audience/issuer and client policy checks,
+SDK HTTP authentication and metadata, cross-client scope isolation, request
+validation and size limits through an ASGI HTTP test client. Real IdP/TLS
+integration, proxy configuration, load and production security acceptance
+are still required. No production deployment or Django migration is needed.
+
+
+## Phase 5 — HTTP governance and audit
+
+Opt-in for the authenticated HTTP server; existing phase-4 deployments are
+unchanged until enabled. Local stdio and internal diagnostic subprocesses
+are not covered. Apply Django migrations before provisioning the writer.
+As a database administrator create a fresh unprivileged login
+opshub_mcp_audit_writer (no memberships, elevated flags or table ownership),
+set its password securely and run deployments/mcp/grant_audit_writer.sql.
+Use a distinct reader and writer, pointing at the same migrated database.
+The writer has INSERT only on audit_mcpcallevent; do not grant reader or
+general application privileges. Review inherited/PUBLIC grants. The
+application database owner can still change records; this is not tamper-proof
+or a WORM log.
+
+Private HTTP process environment in addition to phase 4:
+```dotenv
+OPSHUB_MCP_GOVERNANCE_ENABLED=1
+OPSHUB_MCP_AUDIT_DSN=host=127.0.0.1 dbname=opshub user=opshub_mcp_audit_writer
+OPSHUB_MCP_GOVERNANCE_REDIS_URL=rediss://quota.example.internal:6379/0
+OPSHUB_MCP_TOOL_POLICIES={"client-a":{"tools":["get_incident","get_source_freshness"],"per_minute":30},"client-b":{"tools":["get_incident","get_live_observation"],"per_minute":10}}
+```
+Use protected credentials, verified TLS and a dedicated Redis instance with
+noeviction, private network and restricted ACL. Every configured HTTP client
+must have a policy (an empty tools list denies every tool). No new tool type
+or mutation is permitted. OAuth scopes and incident allowlists still apply.
+Tool discovery shows the fixed server catalog, not the client-specific
+authorization set. Policies are loaded at startup, not edited by Django.
+
+An atomic Redis Lua counter implements a 60-second first-request-anchored
+window per client across processes sharing the issuer/resource namespace and
+Redis. 1–120 permitted calls per window, replacing the old local tool bucket
+when enabled. The phase-4 global HTTP and concurrency limits remain
+process-local; boundary bursts and Redis restart/eviction can reset counters.
+Quota errors deny tool admission instead of falling back. Configure a
+separate gateway for global abuse prevention.
+
+Each schema-valid call entering the governed handler records a generated
+call UUID, request UUID, authenticated client, fixed tool name, authorized
+incident ID (or null), phase, bounded reason and elapsed time. It records
+started before provider/SQL read, then success/error before returning a
+result, or denied when policy/quota rejects the call. Audit failures deny
+admission or suppress the result; if a process dies or terminal insert
+fails, a started row may lack a terminal row. No tokens, raw arguments,
+unapproved incident IDs, provider responses, credentials or exception
+details are recorded. X-Request-ID is generated by the server, ignoring
+caller-supplied IDs. It correlates the HTTP response with audit events.
+Unauthorized HTTP authentication failures, malformed protocol calls,
+unknown tools and tool discovery do not enter this audit stream. Use the
+gateway's redacted security logs for those. Audit inserts are independent
+transactions, not atomic with read-only provider calls.
+
+The Django console /ui/mcp/governance/ is a read-only last-24-hour event
+dashboard available only to active staff with audit.view_mcpcallevent.
+It shows event-phase counts and paginated details; these are not
+Prometheus metrics or distinct-call counts. Audit table is not exposed via
+the legacy general audit REST API. Establish operator-managed retention,
+backups, storage quotas and alerting before production. CI includes actual
+SDK HTTP auth context and audit correlation, real Redis quota and dedicated
+PostgreSQL role grants. No live IdP, production Redis/TLS, load test,
+central dynamic policy management, stdio audit, external immutable audit
+sink or controlled remediation is included.
+
+
+## Phase 6 — controlled workflow status bridge (read-only)
+
+This increment connects the governed HTTP MCP server to the existing Django
+8.3 workflow ledger, including isolated check status and recorded recovery
+verification. It deliberately does not add an executor or let a remote MCP
+client create, approve, start, cancel, report or verify a plan. All decisions
+remain in the Django workflow, under its existing human approval, risk policy,
+digest and permission checks. No automated change, command, restart or build
+retry is exposed. This is not completion of automatic remediation.
+
+After all Django migrations, run as the trusted PostgreSQL database owner:
+```sh
+psql -d opshub -v ON_ERROR_STOP=1 -f deployments/mcp/grant_workflow_reader.sql
+```
+The optional security-barrier view exposes bounded status/timestamp columns
+only. It does not expose plan text, evidence, action parameters, identities
+of reviewers, policy contents, digests or recovery samples. Do not grant
+the MCP reader underlying workflow table access. As with the existing reader,
+the application incident allowlist is not database row-level security; the
+reader credential itself can read the projection across incidents.
+
+Enable only in the dedicated authenticated HTTP server:
+```dotenv
+OPSHUB_MCP_GOVERNANCE_ENABLED=1
+OPSHUB_MCP_WORKFLOW_ENABLED=1
+```
+Add get_remediation_status explicitly to the intended client's
+OPSHUB_MCP_TOOL_POLICIES and configure the issuer to grant the additional
+opshub:workflow scope (in addition to opshub:read). Existing incident scope,
+quota and audit rules still apply. Startup checks the projection's existence
+and reader grant. No new tool is registered in stdio or the internal AI Lab
+client. The optional tool takes only incident_id, returns the latest recorded
+plan (or null) and always returns execution_authorized=false. Expired or
+scope-invalid proposed/approved plans are labeled accordingly without writing
+back. Other recorded states are historical facts; even a stored recovered
+status is not a fresh recovery verdict, and a matching scope is not an approval.
+The real Django workflow remains authoritative and performs additional
+checks (including current policy and permissions).
+
+CI uses the actual SDK HTTP handler, scoped JWTs, real PostgreSQL projection,
+Redis quota and insert-only audit role. It also runs the Celery broker smoke
+test against PostgreSQL rather than SQLite shared-memory tables to avoid the
+observed concurrent read/write lock failure. Production provider/IdP testing,
+a dedicated mutation executor with enforced approval and recovery gates,
+and public deployment remain out of scope.
