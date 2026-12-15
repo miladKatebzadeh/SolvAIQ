@@ -29,6 +29,7 @@ urlpatterns = [
     path('workflow/', workflow_views.plans, name='plans'),
     path('workflow/new/<int:job_id>/', workflow_views.plan_create, name='plan_create'),
     path('workflow/<int:pk>/', workflow_views.plan_detail, name='plan_detail'),
+    path('workflow/<int:pk>/dispatch/', workflow_views.plan_dispatch, name='plan_dispatch'),
     path('workflow/<int:pk>/preflight/', workflow_views.plan_preflight, name='plan_preflight'),
     path('workflow/<int:pk>/rehearsal/', workflow_views.plan_rehearsal, name='plan_rehearsal'),
     path('workflow/<int:pk>/transition/', workflow_views.plan_transition, name='plan_transition'),

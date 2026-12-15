@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 import json
 import re
 import time
+from datetime import datetime
 from urllib.parse import urlsplit
 
 import requests
@@ -107,13 +108,18 @@ def inspect(ep,target):
         count=data['RestartCount']
         if type(count) is not int or not 0<=count<2**31:
             raise ValueError
+        # Preserve a strict provider lifetime marker for later gateway comparison.
+        started=state.get('StartedAt')
+        if (not isinstance(started,str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z',started)):
+            raise ValueError
+        datetime.fromisoformat(started.replace('Z','+00:00'))
         # Deliberately project only known enumerations and scalar facts.
         health=state.get('Health')
         health_status=health['Status'] if health is not None else None
         if health_status not in (None,'starting','healthy','unhealthy'):
             raise ValueError
         return {'status':status,'running':running,'restart_count':count,
-            'health':health_status,'identity_matched':True,'environment_label_matched':True,
+            'health':health_status,'started_at':started,'identity_matched':True,'environment_label_matched':True,
             'opt_in_label_matched':True,'execution_authorized':False}
     except (KeyError,TypeError,ValueError,AttributeError):
         raise ProviderError('Live identity, labels or container state did not match.') from None
