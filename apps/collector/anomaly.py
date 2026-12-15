@@ -69,6 +69,7 @@ def record(name, identity, payload):
             return
         if row.identity != identity or (at - row.observed_at).total_seconds() > 7200:
             row.history = []
+        previous = row.result.get('predictive_alerts', {}) if row.history else {}
         sample = {key: payload[key] for key in FLOORS}
         if getattr(settings, 'OPSHUB_FORECAST_ENABLED', False):
             sample['observed_epoch'] = at.timestamp()
@@ -76,5 +77,19 @@ def record(name, identity, payload):
         if getattr(settings, 'OPSHUB_ISOLATION_FOREST_ENABLED', False) and len(row.history) == WINDOW:
             from .isolation import evaluate
             row.result['isolation_forest'] = evaluate(row.history[:REFERENCE], row.history[-1])
+        if getattr(settings, 'OPSHUB_PREDICTIVE_ALERTS_ENABLED', False):
+            from functools import partial
+            from django.utils import timezone
+            from .predictive_alerts import evaluate as evaluate_alerts, notify
+
+            limits = settings.OPSHUB_PREDICTIVE_LIMITS.get(name)
+            if limits:
+                alerts = evaluate_alerts(row.history, at.timestamp(), timezone.now().timestamp(),
+                                         settings.OPSHUB_PREDICTIVE_SECONDS, limits, previous)
+                row.result['predictive_alerts'] = alerts
+                for key, alert in alerts.items():
+                    prior = previous.get(key, {})
+                    if alert['status'] == 'active' and prior.get('status') != 'active':
+                        transaction.on_commit(partial(notify, name, key, alert), robust=True)
         row.identity, row.observed_at = identity, at
         row.save()

@@ -272,3 +272,19 @@ if OPSHUB_RAG_GRAPH_ENABLED and (not OPSHUB_CONTROLLED_WORKFLOW_ENABLED
 OPSHUB_STATISTICAL_ANOMALY_ENABLED = os.getenv('OPSHUB_STATISTICAL_ANOMALY_ENABLED', '0') == '1'
 OPSHUB_ISOLATION_FOREST_ENABLED = os.getenv('OPSHUB_ISOLATION_FOREST_ENABLED', '0') == '1'
 OPSHUB_FORECAST_ENABLED = os.getenv('OPSHUB_FORECAST_ENABLED', '0') == '1'
+
+OPSHUB_PREDICTIVE_ALERTS_ENABLED = os.getenv('OPSHUB_PREDICTIVE_ALERTS_ENABLED', '0') == '1'
+OPSHUB_PREDICTIVE_LIMITS = {}
+OPSHUB_PREDICTIVE_SECONDS = 60
+if OPSHUB_PREDICTIVE_ALERTS_ENABLED:
+    from apps.collector.predictive_alerts import parse_limits
+
+    if not (OPSHUB_STATISTICAL_ANOMALY_ENABLED and OPSHUB_FORECAST_ENABLED):
+        raise RuntimeError('Predictive alerts require statistical collection and forecasting')
+    try:
+        OPSHUB_PREDICTIVE_SECONDS = int(os.getenv('OPSHUB_PREDICTIVE_SECONDS', '60'))
+        if not 1 <= OPSHUB_PREDICTIVE_SECONDS <= 3600:
+            raise ValueError
+        OPSHUB_PREDICTIVE_LIMITS = parse_limits(os.getenv('OPSHUB_PREDICTIVE_LIMITS_JSON', '{}'))
+    except ValueError:
+        raise RuntimeError('Check predictive alert limits and horizon (1..3600 seconds)') from None
