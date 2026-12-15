@@ -94,9 +94,7 @@ def _available():
 @require_safe
 def plans(request):
     _available()
-    if not (proposer(request.user) or reviewer(request.user) or verifier(request.user)
-            or request.user.has_perm('dashboard.stop_remediation')
-            or request.user.has_perm('dashboard.resume_remediation')):
+    if not (proposer(request.user) or reviewer(request.user) or verifier(request.user)):
         raise PermissionDenied
     page = Paginator(visible(request.user).select_related('incident', 'owner'), 25).get_page(request.GET.get('page'))
     return render(request, 'dashboard/plans.html', {'page': page,
@@ -250,17 +248,28 @@ def plan_escalation(request, pk):
 
 @operator_view
 @require_POST
-def stop_control(request):
-    _available()
-    if request.POST.get('confirm') != 'yes':
-        return JsonResponse({'error': 'Explicit confirmation required.'}, status=400)
+def emergency_stop(request):
+    # Stopping does not require live dispatch or workflow enablement.
+    action = request.POST.get('action')
+    if request.POST.get('confirm') != action:
+        return render(request, 'dashboard/stop_error.html',
+            {'error': 'Explicit interlock confirmation is required.'}, status=400)
     try:
-        remediation_stop.change(request.user, request.POST.get('action'), request.POST.get('epoch', ''),
-            request.POST.get('note', ''))
+        remediation_stop.change(request.user, action, request.POST.get('epoch', ''), request.POST.get('note', ''))
     except WorkflowConflict as exc:
-        return JsonResponse({'error': str(exc)}, status=409)
-    messages.info(request, 'Secure dispatch interlock updated. In-flight calls are not cancelled.')
-    return redirect('dashboard:plans')
+        return render(request, 'dashboard/stop_error.html', {'error': str(exc)}, status=409)
+    messages.info(request, 'Secure dispatch interlock updated. Gateway local enable file must be controlled separately.')
+    return redirect('dashboard:stop_status')
+
+
+@operator_view
+@require_safe
+def stop_status(request):
+    from .workflow import staff
+    if not staff(request.user) or not (request.user.has_perm('dashboard.stop_remediation')
+            or request.user.has_perm('dashboard.resume_remediation')):
+        raise PermissionDenied
+    return render(request, 'dashboard/stop_status.html', {'stop_control': remediation_stop.panel(request.user)})
 
 
 @require_http_methods(['GET'])

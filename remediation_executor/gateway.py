@@ -65,13 +65,13 @@ def valid_observation(o):
 
 def validate(envelope, key, current):
     if (not isinstance(envelope, dict)
-            or set(envelope) != {"version", "stop_epoch", "request_id", "target", "expected_observation", "expires_at"}
+            or set(envelope) != {"version", "epoch", "request_id", "target", "expected_observation", "expires_at"}
             or type(envelope["version"]) is not int or envelope["version"] != 2):
         raise ValueError("invalid envelope")
-    epoch = envelope["stop_epoch"]
+    epoch = envelope["epoch"]
     if (not isinstance(epoch, str) or len(epoch) != 36 or str(uuid.UUID(epoch)) != epoch
             or uuid.UUID(epoch).version != 4):
-        raise ValueError("invalid stop epoch")
+        raise ValueError("invalid interlock epoch")
     rid = envelope["request_id"]
     if (not isinstance(rid, str) or len(rid) != 36
             or str(uuid.UUID(rid)) != rid or uuid.UUID(rid).version != 4 or key != rid):
@@ -172,7 +172,7 @@ class Ledger:
 
 
 class Gateway:
-    def __init__(self, *, token, targets, ledger, provider, enabled=lambda: False, clock=now, stop_epoch=lambda: None):
+    def __init__(self, *, token, targets, ledger, provider, enabled_epoch=lambda: None, clock=now):
         if (not isinstance(token, str) or not 32 <= len(token) <= 4096
                 or not all(33 <= ord(c) <= 126 for c in token)):
             raise ValueError("dedicated high-entropy token required")
@@ -183,18 +183,15 @@ class Gateway:
             raise ValueError("invalid deployment allowlist")
         self.token = ("Bearer " + token).encode("ascii")
         self.targets = {t["resource"]: dict(t) for t in targets}
-        self.ledger, self.provider, self.enabled, self.clock = ledger, provider, enabled, clock
-        self.stop_epoch = stop_epoch
+        self.ledger, self.provider, self.enabled_epoch, self.clock = ledger, provider, enabled_epoch, clock
 
     def handle(self, envelope, key):
         deadline = validate(envelope, key, self.clock())
         target = envelope["target"]
         if self.targets.get(target["resource"]) != target:
             return 403, {}
-        if self.enabled() is not True or self.stop_epoch() != envelope["stop_epoch"]:
+        if self.enabled_epoch() != envelope["epoch"]:
             return 503, {}
-        if self.clock() >= deadline:
-            return 409, {}
         if not self.ledger.claim(envelope, self.clock()):
             return 409, {}
         rid = envelope["request_id"]
@@ -202,8 +199,7 @@ class Gateway:
         try:
             observed = project(self.provider.inspect(target["container_id"]), target)
             if (observed == envelope["expected_observation"]
-                    and self.enabled() is True and self.stop_epoch() == envelope["stop_epoch"]
-                    and self.enabled() is True and self.clock() < deadline):
+                    and self.enabled_epoch() == envelope["epoch"] and self.clock() < deadline):
                 # No automatic retry even if the provider response is lost.
                 status = "unknown"
                 self.provider.restart(target["container_id"], deadline)

@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 
 from .gateway import Gateway, Ledger
 from .provider import DockerProxy
+from .wsgi import matching_epoch
 
 CID = "a" * 64
 TOKEN = "x" * 48
@@ -42,14 +43,14 @@ class GatewayTests(unittest.TestCase):
         self.provider = Mock()
         self.provider.inspect.return_value = copy.deepcopy(INSPECT)
         self.app = self.new_app()
-        self.payload = {"version": 2, "stop_epoch": self.epoch, "request_id": str(uuid.uuid4()),
+        self.payload = {"version": 2, "epoch": self.epoch, "request_id": str(uuid.uuid4()),
                         "target": copy.deepcopy(TARGET), "expected_observation": copy.deepcopy(OBS),
                         "expires_at": (self.clock + timedelta(seconds=20)).isoformat()}
 
     def new_app(self):
         return Gateway(token=TOKEN, targets=[TARGET], ledger=Ledger(self.path),
-                       provider=self.provider, enabled=lambda: self.enabled,
-                       clock=lambda: self.clock, stop_epoch=lambda: self.epoch)
+                       provider=self.provider, enabled_epoch=lambda: self.epoch if self.enabled else None,
+                       clock=lambda: self.clock)
 
     def call(self, payload=None, app=None, raw=None, **changes):
         payload = self.payload if payload is None else payload
@@ -117,6 +118,25 @@ class GatewayTests(unittest.TestCase):
         self.provider.restart.assert_not_called()
         self.assertEqual(self.state(), [("rejected",)])
 
+    def test_epoch_rotation_and_legacy_envelope_rejected(self):
+        old = copy.deepcopy(self.payload)
+        self.epoch = str(uuid.uuid4())
+        self.assertEqual(self.call(old)[0], 503)
+        legacy = copy.deepcopy(old)
+        legacy.pop("epoch")
+        legacy["version"] = 1
+        self.assertEqual(self.call(legacy)[0], 400)
+        self.provider.inspect.assert_not_called()
+        self.payload["epoch"] = self.epoch
+
+        def inspect(_):
+            self.epoch = str(uuid.uuid4())
+            return copy.deepcopy(INSPECT)
+
+        self.provider.inspect.side_effect = inspect
+        self.assertEqual(self.call()[0], 409)
+        self.provider.restart.assert_not_called()
+
     def test_state_drift(self):
         self.provider.inspect.return_value["State"]["StartedAt"] = "2026-01-01T00:00:01Z"
         self.assertEqual(self.call()[0], 409)
@@ -181,22 +201,21 @@ class GatewayTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             DockerProxy("/var/run/docker.sock")
 
-
-    def test_stale_stop_epoch_and_legacy_envelope_are_denied(self):
-        self.epoch = str(uuid.uuid4())
-        self.assertEqual(self.call()[0], 503)
-        legacy = copy.deepcopy(self.payload)
-        legacy['version'] = 1
-        del legacy['stop_epoch']
-        self.assertEqual(self.call(legacy)[0], 400)
+    def test_combined_interlock_fails_closed_on_remote_change(self):
+        epoch = self.payload["epoch"]
+        remote = Mock(return_value=None)
+        app = self.new_app()
+        local = app.enabled_epoch
+        app.enabled_epoch = lambda: matching_epoch(local, remote)
+        self.assertEqual(self.call(app=app)[0], 503)
         self.provider.inspect.assert_not_called()
+        remote.side_effect = [epoch, None]
+        self.assertEqual(self.call(app=app)[0], 409)
         self.provider.restart.assert_not_called()
 
-    def test_stop_epoch_changes_during_inspection(self):
-        def inspect(_):
-            self.epoch = None
-            return copy.deepcopy(INSPECT)
-        self.provider.inspect.side_effect = inspect
-        self.assertEqual(self.call()[0], 409)
-        self.provider.restart.assert_not_called()
-        self.assertEqual(self.state(), [('rejected',)])
+    def test_combined_interlock_rechecks_local_after_remote(self):
+        epoch = str(uuid.uuid4())
+        local = Mock(side_effect=[epoch, None])
+        self.assertIsNone(matching_epoch(local, lambda: epoch))
+        self.assertEqual(matching_epoch(lambda: epoch, lambda: epoch), epoch)
+        self.assertIsNone(matching_epoch(lambda: epoch, Mock(side_effect=OSError)))
