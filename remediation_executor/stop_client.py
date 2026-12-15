@@ -1,6 +1,7 @@
 """Read-only private HTTPS stop-state lookup; no cache, redirects or retries."""
 import http.client
 import ssl
+import time
 import uuid
 from urllib.parse import urlsplit
 
@@ -20,16 +21,21 @@ class StopClient:
         self.context = ssl.create_default_context(cafile=ca_file or None)
 
     def __call__(self):
-        conn = http.client.HTTPSConnection(self.host, self.port, timeout=2, context=self.context)
+        conn = None
+        started = time.monotonic()
         try:
+            conn = http.client.HTTPSConnection(self.host, self.port, timeout=2, context=self.context)
             conn.request('GET', '/api/remediation/stop-state/', headers={
                 'Authorization': 'Bearer ' + self.token, 'Accept-Encoding': 'identity',
                 'Cache-Control': 'no-cache', 'Connection': 'close'})
             resp = conn.getresponse()
             if resp.status != 200 or resp.getheader('Content-Encoding', 'identity').lower() != 'identity':
                 return None
+            directives = {part.strip().lower() for part in resp.getheader('Cache-Control', '').split(',')}
+            if 'no-store' not in directives or resp.getheader('Age', '0') != '0':
+                return None
             body = resp.read(513)
-            if len(body) > 512:
+            if len(body) > 512 or time.monotonic() - started > 4:
                 return None
             obj = decode(body)
             if not isinstance(obj, dict) or set(obj) != {'epoch'}:
@@ -40,5 +46,6 @@ class StopClient:
         except (OSError, http.client.HTTPException, ValueError, TypeError, RecursionError):
             return None
         finally:
-            conn.close()
+            if conn is not None:
+                conn.close()
         return None

@@ -32,7 +32,7 @@ def payload():
         'Config':{'Labels':{'com.opshub.environment':'staging','com.opshub.remediation':'enabled'},
                   'Env':['PRIVATE=secret']},
         'State':{'Status':'running','Running':True,'Paused':False,'Restarting':False,
-                 'StartedAt':'2026-01-01T00:00:00.123456789Z',
+                 'OOMKilled':False,'StartedAt':'2026-01-01T00:00:00.123456789Z',
                  'Health':{'Status':'unhealthy','Log':['PRIVATE']}}}
 
 
@@ -58,6 +58,17 @@ class ProviderTests(SimpleTestCase):
             with self.subTest(key=key),patch.object(provider,'_get',return_value=payload()|{key:value}):
                 with self.assertRaises(provider.ProviderError):
                     provider.inspect(provider.endpoint(),TARGET)
+
+    def test_oom_or_missing_oom_state_is_rejected(self):
+        for value in (True, None, 0):
+            raw = payload()
+            raw['State']['OOMKilled'] = value
+            with patch.object(provider, '_get', return_value=raw), self.assertRaises(provider.ProviderError):
+                provider.inspect(provider.endpoint(), TARGET)
+        raw = payload()
+        del raw['State']['OOMKilled']
+        with patch.object(provider, '_get', return_value=raw), self.assertRaises(provider.ProviderError):
+            provider.inspect(provider.endpoint(), TARGET)
 
     def test_transport_restricted_and_bounded(self):
         with patch.object(provider.requests,'Session') as session:

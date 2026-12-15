@@ -27,7 +27,7 @@ INSPECT = {"Id": CID, "Name": "/worker", "RestartCount": 1,
            "Config": {"Labels": {"com.opshub.environment": "staging",
                                 "com.opshub.remediation": "enabled"}},
            "State": {"Status": "running", "Running": True, "Paused": False,
-                     "Restarting": False, "StartedAt": STAMP,
+                     "Restarting": False, "OOMKilled": False, "StartedAt": STAMP,
                      "Health": {"Status": "unhealthy"}}}
 
 
@@ -146,6 +146,21 @@ class GatewayTests(unittest.TestCase):
         self.provider.inspect.return_value["State"]["Health"]["Status"] = "healthy"
         self.assertEqual(self.call()[0], 409)
         self.provider.restart.assert_not_called()
+
+    def test_oom_state_blocks_mutation(self):
+        self.provider.inspect.return_value["State"]["OOMKilled"] = True
+        self.assertEqual(self.call()[0], 409)
+        self.provider.restart.assert_not_called()
+        self.assertEqual(self.state(), [("rejected",)])
+
+    def test_expiry_during_initial_stop_lookup_does_not_claim(self):
+        def epoch():
+            self.clock += timedelta(seconds=21)
+            return self.epoch
+        self.app.enabled_epoch = epoch
+        self.assertEqual(self.call()[0], 503)
+        self.assertEqual(self.state(), [])
+        self.provider.inspect.assert_not_called()
 
     def test_deadline_after_inspect(self):
         def inspect(_):
