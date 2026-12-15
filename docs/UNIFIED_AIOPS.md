@@ -118,3 +118,55 @@ rows are protected from accidental incident deletion; they are not
 cryptographically immutable against privileged DB writers. No production
 deployment or quality measurement. Next: read-only correlation across
 typed observations with independent evidence and explicit provenance.
+
+
+## 10.3 — typed temporal and dependency correlation
+
+Read-only local operator command requiring the enabled controlled ML review
+configuration from 10.2. No new migration, dependency, schedule or write.
+Choose exactly one anchor: actual created/occurrence/reopened incident event,
+or a captured pending/promoted ML signal. Dismissed and invalid snapshots
+cannot anchor or contribute. ML advisory events are excluded using both
+the metadata marker and durable relation to avoid counting a promotion
+as independent observed evidence.
+
+```sh
+python manage.py correlate_signals --event-id 123 --seconds 300
+python manage.py correlate_signals --signal-id SIGNAL_SHA256 --seconds 300
+python manage.py correlate_signals --event-id 123 --include-dependencies
+```
+
+Use exact source/resource identity. The inclusive lookback ends at the
+anchor's observation time (database recording time for incident events);
+later observations are excluded, even if currently visible. Simultaneous
+observations may match, but do not establish ordering or causation.
+The default scope is the same resource. With --include-dependencies and
+the existing enabled declared graph, walk outgoing depends_on paths only,
+max two hops and 12 nodes including the root. No reverse traversal,
+fuzzy identities or inferred links. Return current graph mapping status,
+paths and fanout truncation. Unmapped roots retain same-resource results.
+
+Per resource examine at most 10 event and 10 captured ML rows plus one
+sentinel per channel; deterministic time/ID ordering, independent caps
+and explicit truncation/skipped counts. Exclude the anchor itself. The
+same ML lifetime/observation group identifies multiple detector channels
+from one sample, not independent evidence. For ML anchors exclude other
+lifetimes of the same resource; event records have no reliable container
+lifetime binding. Each group reports event count, signal count and distinct
+ML observation count, not confidence or an aggregate risk score.
+Preserve event/signal provenance and time lag; no log bodies, arbitrary
+snapshot values, raw model scores or incident text in the report. Validate
+v1 identity and projected metadata against the row, not a cryptographic
+signature or full detector recomputation.
+
+This is retrospective association of stored signals, not live health.
+Expired historical ML can be relevant historically; mark it explicitly.
+Use the review state and declared graph at analysis time, not a reconstructed
+point-in-time graph or review history. Capture after the anchor is allowed
+for an earlier observation, but capture cannot be in the future relative
+to analysis. No unpersisted producer outputs are collected. Results from
+separate queries are not an atomic snapshot. Database scans may exceed
+row caps. No automatic grouping into new incidents, notification,
+suppression, scoring, diagnosis or remediation. No claim of causal
+inference, production accuracy or performance. Next: advisory incident
+prioritization using explicit policy, not learned causal confidence.
