@@ -216,3 +216,69 @@ matching, update/delete/archive visibility, rollback, large-document exclusion,
 deterministic retrieval and indexed evaluation. SQLite tests cover default
 compatibility and explicit unsupported-backend errors. No live Chroma or
 production performance validation is included.
+
+
+## 8.5.4 — optional local Cross-Encoder reranking
+
+Install requirements-reranker.txt into the Python runtime that performs
+retrieval. Provision a reviewed, pinned, local single-output CrossEncoder
+model with safetensors weights, e.g. a suitable multilingual relevance
+model after license and language coverage review. No model is bundled.
+Do not use untrusted model directories, custom code, or pickled weights.
+The default image does not install these optional heavy dependencies.
+For containers build a derived image with the extra requirements and mount
+the model read-only at the configured path; do not bake secrets into it.
+
+```sh
+python -m pip install -r requirements-reranker.txt
+```
+```dotenv
+OPSHUB_RAG_BM25_ENABLED=1
+OPSHUB_RAG_RERANK_ENABLED=1
+OPSHUB_RAG_RERANK_MODEL_DIR=/opt/opshub/models/relevance
+```
+Local installations only. GIN is optional. Restart after configuration.
+With the flag off, the existing hybrid path is unchanged. The lexical
+gate, document visibility, vector revision validation, chunk deduplication
+and two-chunks-per-document cap remain in force. After BM25/RRF, rerank
+a diverse prefix of up to max(24, requested limit), capped at 50 chunks,
+then keep the original tail. Stable ties preserve hybrid order. No new
+documents are introduced and no extra LLM inference is made. A scalar
+cross-encoder score is a ranking signal, not a probability of root cause.
+
+A fresh CPU subprocess per call loads the locally provisioned model and
+scores query/passage pairs, batch 4, max sequence 384 tokens, query 2048
+characters, passage 4096 characters. The parent uses a 25-second subprocess
+timeout, one concurrent reranker per application process, a fixed entry
+point and a minimal environment (no Django/DB/provider credentials);
+the worker sets offline/local-files-only flags and disables remote code.
+These are not a sandbox. Restrict egress, filesystem access, CPU and memory
+at deployment; review and pin model artifacts and dependencies. A fresh
+model load per call incurs overhead; actual latency and memory requirements
+must be measured before enabling. The timeout does not include all prior
+retrieval or OS process creation; a Celery hard kill may interrupt cleanup.
+Do not enable on a tight worker budget without acceptance testing.
+
+Missing dependencies/model, invalid scores, busy worker, or timeout retain
+the exact original BM25/RRF order. The response includes reranking status
+(applied, no_candidates, unavailable, busy), scored count, elapsed ms,
+and per-result rerank_score/rerank_rank for scored chunks.
+Hosted mode is not supported. No migration, index rebuild, remote service
+or automatic model download. The old retrieval algorithm remains default.
+
+```sh
+python manage.py evaluate_rag /private/rag-cases.json --k 5 --repeats 3 --rerank > rerank.json
+```
+Optionally add --indexed and --include-vector. The report adds a third
+cross_encoder strategy and paired cross_encoder_minus_bm25 metrics on
+the same cases, with both strategies using the same candidate settings.
+A fallback (busy/unavailable) counts as evaluation failure, not a successful
+reranker score; no_candidates is a valid empty result. Existing baseline
+metrics remain. The report includes cold model loading in latency.
+Model quality, multilingual accuracy and real serving capacity are
+unverified until evaluated on a reviewed model and actual labeled corpus.
+
+CI also loads a tiny randomly initialized BERT relevance model saved locally
+as safetensors in the optional CPU smoke job; it tests real inference and
+scalar output without downloading pretrained weights. Synthetic weights
+cannot establish relevance quality.

@@ -288,9 +288,10 @@ def _score_candidate(candidate, query_terms, incident_family):
     return candidate
 
 
-def retrieve_runbooks(query, incident_family=None, limit=3, *, advanced=None, use_vector=True, lexical_index=None):
+def retrieve_runbooks(query, incident_family=None, limit=3, *, advanced=None, use_vector=True, lexical_index=None, rerank_enabled=None):
     """Hybrid metadata-aware retrieval with a lexical relevance gate."""
     advanced = settings.OPSHUB_RAG_BM25_ENABLED if advanced is None else advanced
+    reranking = advanced and (settings.OPSHUB_RAG_RERANK_ENABLED if rerank_enabled is None else rerank_enabled)
     indexed = advanced and (settings.OPSHUB_RAG_LEXICAL_INDEX_ENABLED if lexical_index is None else lexical_index)
     limit = max(1, int(limit))
     if advanced:
@@ -303,6 +304,7 @@ def retrieve_runbooks(query, incident_family=None, limit=3, *, advanced=None, us
             "source": "none",
             "candidate_count": 0,
             "filters": [],
+            **({"reranking": {"status": "no_candidates", "scored": 0, "elapsed_ms": 0}} if reranking else {}),
             **({"ranking": {"algorithm": "bm25_rrf_v1", "idf_scope": "candidate_pool",
                 "lexical_candidate_backend": "postgres_fts_gin_v1" if indexed else "substring",
                 "vector_weight": 0.4, "lexical_weight": 0.6, "rrf_k": bm25.RRF_K}} if advanced else {}),
@@ -349,6 +351,10 @@ def retrieve_runbooks(query, incident_family=None, limit=3, *, advanced=None, us
     else:
         candidates = _legacy_rank(chroma_candidates, postgres_candidates, query_terms, incident_family)
 
+    rerank_meta = None
+    if reranking:
+        from apps.knowledge.reranker import rerank
+        candidates, rerank_meta = rerank(query, candidates, limit)
     selected = []
     per_document = {}
     for item in candidates:
@@ -362,6 +368,8 @@ def retrieve_runbooks(query, incident_family=None, limit=3, *, advanced=None, us
         if advanced:
             result.update(retrieval_channels=item["retrieval_channels"], lexical_rank=item["lexical_rank"],
                 vector_rank=item["vector_rank"])
+        if "rerank_score" in item:
+            result.update(rerank_score=item["rerank_score"], rerank_rank=item["rerank_rank"])
         selected.append(result)
         if len(selected) >= limit:
             break
@@ -375,6 +383,8 @@ def retrieve_runbooks(query, incident_family=None, limit=3, *, advanced=None, us
         response["ranking"] = {"algorithm": "bm25_rrf_v1", "idf_scope": "candidate_pool",
             "lexical_candidate_backend": "postgres_fts_gin_v1" if indexed else "substring",
             "vector_weight": 0.4, "lexical_weight": 0.6, "rrf_k": bm25.RRF_K}
+    if rerank_meta is not None:
+        response['reranking'] = rerank_meta
     return response
 
 

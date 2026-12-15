@@ -238,3 +238,10 @@ if OPSHUB_RAG_LEXICAL_INDEX_ENABLED and (
         not OPSHUB_RAG_BM25_ENABLED or DATABASES['default']['ENGINE'] != 'django.db.backends.postgresql'
         or os.getenv('OPSHUB_WORKSPACE_ID')):
     raise RuntimeError('Indexed RAG requires local PostgreSQL and BM25.')
+
+# Optional offline CPU cross-encoder, no model download on request.
+OPSHUB_RAG_RERANK_ENABLED = os.getenv('OPSHUB_RAG_RERANK_ENABLED', '0') == '1'
+OPSHUB_RAG_RERANK_MODEL_DIR = os.getenv('OPSHUB_RAG_RERANK_MODEL_DIR', '')
+if OPSHUB_RAG_RERANK_ENABLED and (not OPSHUB_RAG_BM25_ENABLED or os.getenv('OPSHUB_WORKSPACE_ID')
+        or not OPSHUB_RAG_RERANK_MODEL_DIR):
+    raise RuntimeError('RAG reranking requires local BM25 and a trusted model directory.')
