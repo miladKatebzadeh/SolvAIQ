@@ -12,7 +12,7 @@ from apps.audit.models import AuditEvent
 from .models import RemediationDispatch, RemediationPreflight, IsolatedRun
 from . import remediation_rehearsal as rehearsal, remediation_preflight as preflight
 from . import remediation_gateway as gateway
-from . import recovery, remediation_stop
+from . import recovery, remediation_stop, healing_policy
 from .remediation_provider import ProviderError
 from .workflow import WorkflowConflict, _move, _record, S
 
@@ -68,6 +68,8 @@ def _context(plan,now):
         'preflight':check.pk,'preflight_revision':check.revision,'observation':obs,
         'preflight_expires':check.expires_at.isoformat(),'target':target,
         'reviewer':str(approver.pk),'gateway':ep.url,'gateway_ca':ep.ca_file}
+    if settings.OPSHUB_HEALING_POLICY_ENABLED:
+        binding['healing_policy_revision']=healing_policy.require(plan,obs,now)
     return check,approver,owner,target,ep,binding
 
 

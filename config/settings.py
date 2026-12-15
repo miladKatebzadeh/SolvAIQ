@@ -219,6 +219,14 @@ if OPSHUB_CONTROLLED_WORKFLOW_ENABLED and OPSHUB_DIAGNOSTIC_BACKEND == 'celery':
 
 # Exact source/resource policy JSON. Unconfigured targets cannot be changed.
 OPSHUB_WORKFLOW_POLICY = os.getenv('OPSHUB_WORKFLOW_POLICY', '{}')
+OPSHUB_HEALING_POLICY_ENABLED = os.getenv('OPSHUB_HEALING_POLICY_ENABLED', '0') == '1'
+OPSHUB_HEALING_POLICY = os.getenv('OPSHUB_HEALING_POLICY', '{}')
+if OPSHUB_HEALING_POLICY_ENABLED and OPSHUB_CONTROLLED_WORKFLOW_ENABLED and OPSHUB_DIAGNOSTIC_BACKEND == 'celery':
+    CELERY_TASK_ROUTES['opshub.workflow.healing_assess'] = {'queue': 'opshub.maintenance'}
+    CELERY_BEAT_SCHEDULE['assess-healing-policy'] = {
+        'task': 'opshub.workflow.healing_assess', 'schedule': 60.0,
+        'options': {'queue': 'opshub.maintenance', 'expires': 50},
+    }
 OPSHUB_ISOLATED_CHECKS_ENABLED = os.getenv('OPSHUB_ISOLATED_CHECKS_ENABLED', '0') == '1'
 OPSHUB_RECOVERY_VERIFICATION_ENABLED = os.getenv('OPSHUB_RECOVERY_VERIFICATION_ENABLED', '0') == '1'
 OPSHUB_AGENTIC_FEEDBACK_ENABLED = os.getenv('OPSHUB_AGENTIC_FEEDBACK_ENABLED', '0') == '1'

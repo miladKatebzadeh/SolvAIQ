@@ -30,6 +30,7 @@ urlpatterns = [
     path('workflow/stop/change/', workflow_views.emergency_stop, name='emergency_stop'),
     path('workflow/config-rollback/', workflow_views.config_rollback, name='config_rollback'),
     path('workflow/<int:pk>/compensation/', workflow_views.plan_compensation, name='plan_compensation'),
+    path('workflow/healing/', workflow_views.healing_assessments, name='healing_assessments'),
     path('workflow/', workflow_views.plans, name='plans'),
     path('workflow/new/<int:job_id>/', workflow_views.plan_create, name='plan_create'),
     path('workflow/<int:pk>/', workflow_views.plan_detail, name='plan_detail'),

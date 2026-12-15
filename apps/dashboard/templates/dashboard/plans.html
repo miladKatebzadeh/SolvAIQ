@@ -1,7 +1,7 @@
 {% extends 'dashboard/base.html' %}
 {% block title %}Remediation review | OpsHub{% endblock %}
 {% block content %}
-<div class="heading"><div><h1>Remediation review</h1>{% if config_rollback_available %}<a href="{% url 'dashboard:config_rollback' %}">Controlled configuration rollback</a>{% endif %}<p class="muted">Human-controlled manual work only. No tool execution or automatic incident resolution.</p></div></div>
+<div class="heading"><div><h1>Remediation review</h1>{% if healing_enabled and perms.dashboard.view_healing_policy %}<a href="{% url 'dashboard:healing_assessments' %}">Self-healing assessments</a>{% endif %}{% if config_rollback_available %}<a href="{% url 'dashboard:config_rollback' %}">Controlled configuration rollback</a>{% endif %}<p class="muted">Human-controlled manual work only. No tool execution or automatic incident resolution.</p></div></div>
 <section class="panel"><p>Secure dispatch interlock: {% if stop_control.stopped %}STOPPED{% else %}Not stopped{% endif %}. Gateway state separate.</p>{% if stop_control.can_stop or stop_control.can_resume %}<a href="{% url 'dashboard:stop_status' %}">Emergency stop controls</a>{% endif %}</section>
 <section class="panel"><div class="table-wrap"><table><thead><tr><th>Plan</th><th>Incident</th><th>Owner</th><th>State</th><th>Updated</th></tr></thead><tbody>
 {% for plan, state in rows %}<tr><td><a href="{% url 'dashboard:plan_detail' plan.pk %}">#{{ plan.pk }}</a></td><td>{{ plan.incident.title }}</td><td>{{ plan.owner.get_username }}</td><td>{{ state }}</td><td>{{ plan.updated_at|date:"Y-m-d H:i T" }}</td></tr>{% empty %}<tr><td colspan="5">No plans available.</td></tr>{% endfor %}

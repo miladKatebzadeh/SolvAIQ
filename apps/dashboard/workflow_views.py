@@ -11,8 +11,8 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from django.conf import settings
 from .feedback import guidance
 from . import remediation_rehearsal, remediation_preflight, remediation_dispatch, recovery_escalation, remediation_stop
-from .models import DiagnosticJob
-from . import controlled_rollback, compensation
+from .models import DiagnosticJob, HealingAssessment
+from . import controlled_rollback, compensation, healing_policy
 from apps.mcp.models import SystemSetting
 from .views import operator_view
 from .workflow import (WorkflowConflict, actions_for, current_policy, effective_state, eligible, enabled,
@@ -101,7 +101,7 @@ def plans(request):
     page = Paginator(visible(request.user).select_related('incident', 'owner'), 25).get_page(request.GET.get('page'))
     return render(request, 'dashboard/plans.html', {'page': page,
         'rows': [(plan, effective_state(plan)) for plan in page],
-        'stop_control': remediation_stop.panel(request.user)})
+        'stop_control': remediation_stop.panel(request.user), 'healing_enabled': healing_policy.available()})
 
 
 @operator_view
@@ -147,7 +147,8 @@ def plan_detail(request, pk):
         'preflight': remediation_preflight.panel(plan, request.user),
         'live_dispatch': remediation_dispatch.panel(plan, request.user),
         'recovery_escalation': recovery_escalation.panel(plan, request.user),
-        'compensation': compensation.panel(plan, request.user)})
+        'compensation': compensation.panel(plan, request.user),
+        'healing_policy': healing_policy.panel(plan)})
 
 
 @operator_view
@@ -335,3 +336,15 @@ def config_rollback(request):
     page = Paginator(controlled_rollback.visible(actor).order_by('-pk'), 25).get_page(request.GET.get('page'))
     return render(request, 'dashboard/config_rollback.html', {'setting': setting, 'can_propose': can_propose,
         'rows': [(row, controlled_rollback.actions(row, actor)) for row in page], 'page': page})
+
+
+@operator_view
+@require_safe
+def healing_assessments(request):
+    if not healing_policy.available():
+        raise Http404
+    if not request.user.has_perm('dashboard.view_healing_policy'):
+        raise PermissionDenied
+    rows = HealingAssessment.objects.select_related('incident').order_by('-evaluated_at', '-pk')
+    page = Paginator(rows, 25).get_page(request.GET.get('page'))
+    return render(request, 'dashboard/healing_assessments.html', {'page': page})

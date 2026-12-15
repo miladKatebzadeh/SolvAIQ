@@ -1,0 +1,8 @@
+{% extends 'dashboard/base.html' %}
+{% block title %}Self-healing assessments | OpsHub{% endblock %}
+{% block content %}
+<h1>Self-healing policy assessments</h1><p>Last scheduled evaluation per configured incident. Historical advisory snapshots, not current authorization. No automatic execution, retries or plan approval.</p>
+<section class="panel"><div class="table-wrap"><table><thead><tr><th>Incident</th><th>Decision</th><th>Reason</th><th>Evidence score</th><th>Evaluated at</th></tr></thead><tbody>
+{% for row in page %}<tr><td>{{ row.incident.title }} · {{ row.incident.resource }}</td><td>{{ row.decision }}</td><td>{{ row.snapshot.reason }}</td><td>{{ row.snapshot.score }}/100</td><td>{{ row.evaluated_at|date:"Y-m-d H:i:s T" }}</td></tr>{% empty %}<tr><td colspan="5">No assessment recorded.</td></tr>{% endfor %}</tbody></table></div>
+<nav>{% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Previous</a>{% endif %} Page {{ page.number }} {% if page.has_next %}<a href="?page={{ page.next_page_number }}">Next</a>{% endif %}</nav></section>
+{% endblock %}
