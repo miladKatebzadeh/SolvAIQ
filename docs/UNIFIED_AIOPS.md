@@ -267,3 +267,52 @@ page. Model may still produce incorrect hypotheses; current evidence and
 independent review remain mandatory. No additional trace payload is sent
 by this integration, but existing model response traces can paraphrase
 context. No production answer-quality or latency evaluation yet.
+
+
+## 10.6 — declared downstream blast radius
+
+Optional read-only local analysis of potential exposure if the incident
+resource becomes unavailable. Requires the controlled Django workflow,
+OPSHUB_RAG_GRAPH_ENABLED=1 and an operator-curated OPSHUB_RAG_GRAPH_JSON
+as in Advanced RAG 8.5.8. Enable OPSHUB_BLAST_RADIUS_ENABLED=1 and restart.
+No migration, extra dependency, model call, provider action or schedule.
+
+```sh
+python manage.py analyze_blast_radius --incident-id 123
+```
+
+Exact active incident identity is mapped to the declared topology.
+Unlike upstream diagnostic correlation, reverse the depends_on edges:
+if API depends on DB, DB exposure includes API, not vice versa.
+Deterministic shortest paths, visited-set cycle protection, one count
+per reachable downstream node, excluding the root. Compute reachability
+over the full configured graph (max 100 nodes/200 edges); show at most
+12 downstream nodes within three hops with explicit omitted count.
+Unmapped returns unknown, not zero. A mapped root with no declared
+dependents is also unknown for actual isolation. SHA-256 identifies the
+normalized declared topology and exact resource mapping; not a signature,
+live inventory, historical graph snapshot or assurance of completeness.
+
+For each returned node look up at most three current active incident ledger
+records, exact source/resource, valid timestamps, excluding both ML advisory
+marker and durable linked signals. Distinguish recent (last_seen within
+five minutes), older, or no qualifying record. These are ledger states,
+not provider checks or proof that the root caused the associated records.
+No record does not mean healthy. Root advisory stays explicitly labeled.
+No raw descriptions, logs, incident metadata or resource names from
+the graph are included; aliases and incident IDs remain sensitive.
+Queries are bounded in output but not database scans; reads are not atomic.
+
+The CLI is for trusted local shell operators. Authorized incident-linked
+AI Lab owners who are current workflow proposers with incident view
+permission receive the same report as a server-generated snapshot on the
+diagnostic detail page. Recheck permission and occurrence/status before
+model invocation; the blast radius report is not sent to Ollama and is
+not model-generated. Existing detail access checks apply. No cross-owner
+job lookup. Existing policy and approval checks remain unchanged; this
+report never substitutes for verified blast radius=1, never grants
+permission, and does not automatically change severity, close incidents,
+execute or block a plan. Dependency exposure requires human review.
+No actual outage size, live topology discovery, counterfactual simulation,
+causal inference or production benchmark. Tests cover direction, cycles,
+fanout/depth, missing mapping, ledger/advisory separation, scope and UI.
