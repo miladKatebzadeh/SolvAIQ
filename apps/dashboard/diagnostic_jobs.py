@@ -125,9 +125,17 @@ def diagnose_job(job_id):
                         pk=job.pk,owner_id=job.owner_id,incident_id=incident.pk).exists()):
                 raise PermissionError('ML diagnostic scope or access changed.')
             extra['ml_context'] = ml_context
+    blast_radius = None
+    if incident and settings.OPSHUB_BLAST_RADIUS_ENABLED:
+        from .blast_radius_context import retrieve
+        blast_radius = retrieve(job, job.owner)
+        if blast_radius is not None and (incident_scope(incident) != review_scope or incident.status != scope['status']):
+            raise PermissionError('Blast radius scope changed.')
     result = diagnose(prompt, allow_remediation=False, resource_scope=scope,
         routing_message=routing, observed_at=observed_at, **extra)
     report = _report(result)
+    if blast_radius is not None:
+        report['blast_radius'] = blast_radius
     for key in ('mcp_evidence', 'incident_memory', 'ml_context'):
         if key in extra:
             report[key] = extra[key]

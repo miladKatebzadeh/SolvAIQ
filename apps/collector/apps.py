@@ -20,7 +20,7 @@ class CollectorConfig(AppConfig):
             return
         if os.environ.get('OPSHUB_DISABLE_COLLECTOR') == '1':
             return
-        if any(command in sys.argv for command in ('migrate', 'makemigrations', 'test', 'collect_telemetry', 'evaluate_rag', 'preview_signals', 'manage_ml_signals', 'correlate_signals', 'prioritize_incidents')):
+        if any(command in sys.argv for command in ('migrate', 'makemigrations', 'test', 'collect_telemetry', 'evaluate_rag', 'preview_signals', 'manage_ml_signals', 'correlate_signals', 'prioritize_incidents', 'analyze_blast_radius')):
             return
         from apps.collector.tasks import StandaloneCollectorDaemon
 
