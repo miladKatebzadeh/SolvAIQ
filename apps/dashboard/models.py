@@ -135,3 +135,17 @@ class RemediationRehearsal(models.Model):
             ('review_remediationrehearsal', 'Can grant a remediation simulation'),
             ('run_remediationrehearsal', 'Can consume a remediation simulation grant'),
         ]
+
+
+class RemediationPreflight(models.Model):
+    """Single read-only live observation attempt, never a dispatch grant."""
+    rehearsal = models.OneToOneField(RemediationRehearsal, on_delete=models.PROTECT, related_name='preflight')
+    revision = models.CharField(max_length=64)
+    status = models.CharField(max_length=16, default='started')
+    started_at = models.DateTimeField()
+    finished_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField()
+    observation = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        permissions = [('run_remediationpreflight', 'Can request one live read-only target observation')]

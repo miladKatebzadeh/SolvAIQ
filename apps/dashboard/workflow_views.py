@@ -10,7 +10,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from django.conf import settings
 from .feedback import guidance
-from . import remediation_rehearsal
+from . import remediation_rehearsal, remediation_preflight
 from .models import DiagnosticJob
 from .views import operator_view
 from .workflow import (WorkflowConflict, actions_for, current_policy, effective_state, eligible, enabled,
@@ -140,7 +140,8 @@ def plan_detail(request, pk):
         'can_rate': (settings.OPSHUB_AGENTIC_FEEDBACK_ENABLED and plan.state == 'verify'
             and plan.owner_id != request.user.pk and verifier(request.user)
             and bool(plan.report_snapshot.get('action_candidates'))),
-        'events': plan.events.all(), 'rehearsal': remediation_rehearsal.panel(plan, request.user)})
+        'events': plan.events.all(), 'rehearsal': remediation_rehearsal.panel(plan, request.user),
+        'preflight': remediation_preflight.panel(plan, request.user)})
 
 
 @operator_view
@@ -184,4 +185,21 @@ def plan_rehearsal(request, pk):
     except WorkflowConflict as exc:
         return render(request,'dashboard/plan_error.html',{'pk':pk,'error':str(exc)},status=409)
     messages.success(request,'Simulation grant or receipt recorded. No provider was called or change authorized.')
+    return redirect('dashboard:plan_detail',pk=pk)
+
+
+@operator_view
+@require_POST
+def plan_preflight(request,pk):
+    if not remediation_preflight.available():
+        raise Http404
+    get_object_or_404(visible(request.user),pk=pk)
+    if request.POST.get('confirm')!='yes':
+        return render(request,'dashboard/plan_error.html',{'pk':pk,
+            'error':'Explicit read-only inspection confirmation is required.'},status=400)
+    try:
+        attempt=remediation_preflight.run(request.user,pk,request.POST.get('revision',''))
+    except WorkflowConflict as exc:
+        return render(request,'dashboard/plan_error.html',{'pk':pk,'error':str(exc)},status=409)
+    messages.info(request,'Read-only inspection: '+attempt.status+'. No change authorized.')
     return redirect('dashboard:plan_detail',pk=pk)
