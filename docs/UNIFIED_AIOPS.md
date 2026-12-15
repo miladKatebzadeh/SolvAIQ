@@ -316,3 +316,45 @@ execute or block a plan. Dependency exposure requires human review.
 No actual outage size, live topology discovery, counterfactual simulation,
 causal inference or production benchmark. Tests cover direction, cycles,
 fanout/depth, missing mapping, ledger/advisory separation, scope and UI.
+
+
+## 10.7 — unified intelligence operator console
+
+Enable OPSHUB_INTELLIGENCE_DASHBOARD_ENABLED=1 alongside local controlled
+ML incident review (10.2). Apply incidents migration 0004 (decision_actor).
+Open Unified intelligence from the Django operator navigation. Active staff
+must hold incidents.view_incident and incidents.view_mlsignalrecord.
+Exact source/resource filters, at most 20 ranked ordinary incidents,
+20 separate advisories, 50 latest captured signals, and 10 incident-linked
+diagnostic jobs belonging to the current user (requires add_diagnosticjob).
+No automatic collection or model invocation on GET. Current typed values
+are shown only when the captured snapshot still matches the producer.
+Older/expired/dismissed signals retain ledger identity and review state,
+not arbitrary JSON. Coverage/truncation shown; counts are not fleet totals.
+Overview uses 10.4 without topology bonuses to bound work. Per-incident
+detail invokes recent correlation and optional 10.6 exposure on demand,
+never treats declared exposure as observed outage. Existing AI Lab and
+incident detail links reuse their original authorization checks.
+
+Explicit CSRF-protected POST capture requires add_mlsignalrecord and
+enabled statistical collection; POST dismiss requires change_mlsignalrecord;
+promotion additionally requires add_incident and change_incident.
+Both require the view permissions and current active staff. The review
+service re-reads the authenticated user's permissions and preserves all
+10.2 row locks, current producer revalidation, deduplication, advisory-only
+semantics and no-remediation guard. Capture and decisions require explicit
+confirmation. Decisions record user:<database user ID> in decision_actor
+and in new linked incident events. Existing CLI retains fixed local actor;
+old reviewed rows with blank attribution are unknown, not backfilled.
+Repeated identical decisions do not overwrite the original reviewer.
+No new general audit API or arbitrary model tool. No automatic close,
+reopen, scheduled capture, retention policy, or remediation from this page.
+Administrative close remains a separate CLI operation.
+
+This is a local permission-gated console, not a tenant ACL or production
+benchmark. Snapshot reads are not atomic across tables; GET never
+updates the ledger. Stored actor identifiers are not tamper-proof.
+Topology and ML flags remain optional dependencies for their respective
+panels. Disabled feature/hosted access rejected. Tests exercise access,
+CSRF, review attribution, producer freshness, no writes on GET, own-job
+isolation, advisory separation, filtering and detail views.

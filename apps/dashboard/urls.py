@@ -1,7 +1,7 @@
 from django.urls import path
 from django.contrib.auth.views import LoginView, LogoutView
 
-from . import views, knowledge_views, ai_views, tool_views, settings_views, workflow_views, mcp_governance_views
+from . import views, knowledge_views, ai_views, tool_views, settings_views, workflow_views, mcp_governance_views, intelligence_views
 
 app_name = 'dashboard'
 urlpatterns = [
@@ -10,6 +10,10 @@ urlpatterns = [
     path('incidents/', views.incidents, name='incidents'),
     path('incidents/<int:pk>/', views.incident_detail, name='incident_detail'),
     path('incidents/<int:pk>/handoff/', views.incident_handoff, name='incident_handoff'),
+    path('intelligence/', intelligence_views.intelligence, name='intelligence'),
+    path('intelligence/incidents/<int:pk>/', intelligence_views.intelligence_detail, name='intelligence_detail'),
+    path('intelligence/capture/', intelligence_views.intelligence_capture, name='intelligence_capture'),
+    path('intelligence/signals/<str:signal_id>/review/', intelligence_views.intelligence_review, name='intelligence_review'),
     path('knowledge/', knowledge_views.knowledge, name='knowledge'),
     path('knowledge/pdf/<int:pk>/', knowledge_views.pdf_job, name='pdf_job'),
     path('knowledge/new/', knowledge_views.document_create, name='document_create'),
