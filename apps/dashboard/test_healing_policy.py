@@ -106,6 +106,28 @@ class HealingTests(LiveFixture, TestCase):
             self.assertEqual(self.result()['reason'], 'circuit_open_unresolved_claim')
             send.assert_called_once()
 
+    def test_exited_without_healthcheck_uses_collector_unknown_marker(self):
+        self.incident.fingerprint = incident_fingerprint('docker', 'api', 'container_not_running')
+        self.job.result['review_scope'] = incident_scope(self.incident)
+        DockerMetric.objects.filter(pk=self.metric.pk).update(status='exited', raw_stats={
+            'recovery_inspect': {**self.observation, 'status': 'exited', 'running': False, 'health': None},
+            'health_status': 'unknown'})
+        self.assertEqual(self.result()['decision'], 'review_required')
+
+    def test_budget_cooldown_and_permanent_fence(self):
+        self.observe()
+        with patch.object(live, 'available', return_value=True), patch.object(gateway, 'submit', return_value='acknowledged') as send:
+            row = self.approve_live()
+            receipt = live.dispatch(self.owner, self.plan.pk, row.revision)
+            with self.settings(OPSHUB_HEALING_POLICY=json.dumps({'docker': {'api': {**RULE, 'daily_budget': 1}}})):
+                self.assertEqual(self.result()['reason'], 'action_budget_exhausted')
+            self.assertEqual(self.result()['reason'], 'target_cooldown')
+            type(receipt).objects.filter(pk=receipt.pk).update(claimed_at=timezone.now()-timedelta(hours=2))
+            self.assertEqual(self.result()['reason'], 'permanent_target_fence')
+            type(self.plan).objects.filter(pk=self.plan.pk).update(state='verification_failed')
+            self.assertEqual(self.result()['reason'], 'circuit_open_failures')
+            send.assert_called_once()
+
     def test_assessment_page_requires_permission(self):
         policy.sweep()
         client = Client()

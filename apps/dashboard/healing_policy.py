@@ -97,7 +97,7 @@ def _observation(incident, target, now):
                 or type(obs['running']) is not bool
                 or any(obs[k] is not False for k in ('paused', 'restarting', 'oom_killed'))
                 or row.oom_killed or row.status != obs['status']
-                or row.raw_stats.get('health_status') != obs['health']):
+                or row.raw_stats.get('health_status') != (obs['health'] if obs['health'] is not None else 'unknown')):
             return None
         condition = ('container_not_running' if obs['status'] == 'exited' and not obs['running']
                      else 'container_healthcheck' if obs['status'] == 'running' and obs['running']
