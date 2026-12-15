@@ -150,7 +150,11 @@ class EvidenceContextTests(TestCase):
             "need_container_events": True, "need_runbook_search": True,
         }
         retrieve.return_value = {
-            "results": [], "source": "none", "candidate_count": 0, "filters": [],
+            "results": [{"document_id": 42, "chunk": 1, "title": "Memory runbook", "text": "Ranked memory anchor",
+                "context": {"document_id": 42, "anchor_chunk": 1,
+                    "neighbors": [{"chunk": 2, "text": "Neighbor reference about memory checks"}]}}],
+            "source": "postgres_fallback", "candidate_count": 1, "filters": [],
+            "contextual_retrieval": {"status": "applied", "anchors_enriched": 1},
         }
         chat.return_value = json.dumps({
             "incident_detected": True,
@@ -172,6 +176,9 @@ class EvidenceContextTests(TestCase):
         self.assertIn("OOMKilled", route.call_args.args[0])
         self.assertIn("OOMKilled", retrieve.call_args.args[0])
         llm_packet = chat.call_args.args[3]
+        self.assertIn("RUNBOOK NEIGHBOR CONTEXT", llm_packet)
+        self.assertIn("Runbook document 42 chunk 1 (ranked anchor", llm_packet)
+        self.assertIn("Neighbor reference about memory checks", llm_packet)
         self.assertIn("STANDARD MCP OBSERVATIONS", llm_packet)
         self.assertIn('"running": true', llm_packet)
         self.assertIn("OBSERVED INCIDENT CONTEXT", llm_packet)

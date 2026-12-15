@@ -209,7 +209,7 @@ def _split_large_block(block, size, overlap):
     return _split_plain_text(block, size, overlap)
 
 
-def chunk_markdown(text, size=1000, overlap=150):
+def chunk_markdown(text, size=1000, overlap=150, *, with_sections=False):
     """Chunk Markdown on heading and block boundaries, preserving local context."""
     text = (text or "").strip()
     if not text:
@@ -219,7 +219,8 @@ def chunk_markdown(text, size=1000, overlap=150):
     overlap = max(0, int(overlap))
     chunks = []
 
-    for heading_path, section_lines in _split_sections(text):
+    for section_id, (heading_path, section_lines) in enumerate(_split_sections(text)):
+        section_start = len(chunks)
         prefix = "\n".join(heading_path).strip()
         blocks = _markdown_blocks(section_lines)
         if not blocks and prefix:
@@ -244,4 +245,9 @@ def chunk_markdown(text, size=1000, overlap=150):
         elif prefix:
             chunks.append(prefix)
 
+        if with_sections:
+            chunks[section_start:] = [(section_id, chunk) for chunk in chunks[section_start:]]
+
+    if with_sections:
+        return [(section_id, chunk.strip()) for section_id, chunk in chunks if chunk.strip()]
     return [chunk.strip() for chunk in chunks if chunk.strip()]

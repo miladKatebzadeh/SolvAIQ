@@ -148,7 +148,7 @@ def evaluate(cases, retrieve, *, k=5, repeats=1, use_vector=False, indexed=False
                 try:
                     result = retrieve(case['query'], incident_family=case['incident_family'],
                         limit=2*k, advanced=mode != 'legacy', use_vector=use_vector,
-                        lexical_index=indexed and mode != 'legacy', rerank_enabled=mode == 'cross_encoder', expansion_enabled=mode == 'expanded')
+                        lexical_index=indexed and mode != 'legacy', rerank_enabled=mode == 'cross_encoder', expansion_enabled=mode == 'expanded', contextual_enabled=False)
                     elapsed = (perf_counter()-start)*1000
                     if not isinstance(result, dict) or result.get('source') not in SOURCES:
                         raise EvaluationError('Invalid retrieval result.')
