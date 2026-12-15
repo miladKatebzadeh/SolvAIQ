@@ -4,7 +4,10 @@ import os
 from urllib.parse import quote
 
 import requests
+from django.conf import settings
 from django.db import transaction
+
+from apps.collector import anomaly
 from django.utils import timezone
 
 from apps.collector.models import JenkinsCursor, SourceHeartbeat
@@ -144,6 +147,7 @@ class StandaloneCollectorDaemon:
             return
 
         samples = []
+        observations = []
         collected_at = timezone.now()
         for container in containers:
             container_id = str(container.get('Id') or '')
@@ -178,6 +182,7 @@ class StandaloneCollectorDaemon:
             except Exception as exc:
                 container_logs = f'Unable to read logs ({exc.__class__.__name__})'
 
+            measured = False
             cpu_percent = 0.0
             mem_usage_mb = 0.0
             if status == 'running':
@@ -191,6 +196,7 @@ class StandaloneCollectorDaemon:
                     stats = stats_response.json()
                     cpu_percent = _cpu_percent(stats)
                     mem_usage_mb = (stats.get('memory_stats') or {}).get('usage', 0) / (1024 ** 2)
+                    measured = settings.OPSHUB_STATISTICAL_ANOMALY_ENABLED and anomaly.usable_stats(stats)
                 except Exception:
                     logger.exception('Docker stats failed for %s', name)
 
@@ -218,6 +224,8 @@ class StandaloneCollectorDaemon:
                 'timestamp': collected_at,
             }
             samples.append((name, payload))
+            if measured and container_id:
+                observations.append((name, f'{container_id}:{restart_count}', payload))
 
         with transaction.atomic():
             for name, payload in samples:
@@ -233,6 +241,16 @@ class StandaloneCollectorDaemon:
                     setattr(current, field, value)
                 current.save()
             mark_collected('docker', collected_at)
+
+        # Isolate optional analysis from successful telemetry writes.
+        for observation in observations:
+            try:
+                anomaly.record(*observation)
+            except Exception as exc:
+                from celery.exceptions import SoftTimeLimitExceeded
+                if isinstance(exc, SoftTimeLimitExceeded):
+                    raise
+                logger.warning('Docker anomaly analysis skipped (%s)', type(exc).__name__)
 
     @classmethod
     def collect_jenkins_data(cls):

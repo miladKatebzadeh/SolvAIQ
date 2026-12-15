@@ -65,3 +65,11 @@ class CollectorCycle(models.Model):
     next_due = models.DateTimeField(null=True, blank=True)
     status = models.CharField(max_length=16, default='idle')
     failed_steps = models.JSONField(default=list, blank=True)
+
+
+class DockerBaseline(models.Model):
+    container_name = models.CharField(max_length=255, primary_key=True)
+    identity = models.CharField(max_length=128)
+    observed_at = models.DateTimeField()
+    history = models.JSONField(default=list)
+    result = models.JSONField(default=dict)
