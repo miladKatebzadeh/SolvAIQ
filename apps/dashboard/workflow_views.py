@@ -12,6 +12,8 @@ from django.conf import settings
 from .feedback import guidance
 from . import remediation_rehearsal, remediation_preflight, remediation_dispatch, recovery_escalation, remediation_stop
 from .models import DiagnosticJob
+from . import controlled_rollback, compensation
+from apps.mcp.models import SystemSetting
 from .views import operator_view
 from .workflow import (WorkflowConflict, actions_for, current_policy, effective_state, eligible, enabled,
     propose, proposer, reviewer, transition, verifier, visible)
@@ -144,7 +146,8 @@ def plan_detail(request, pk):
         'events': plan.events.all(), 'rehearsal': remediation_rehearsal.panel(plan, request.user),
         'preflight': remediation_preflight.panel(plan, request.user),
         'live_dispatch': remediation_dispatch.panel(plan, request.user),
-        'recovery_escalation': recovery_escalation.panel(plan, request.user)})
+        'recovery_escalation': recovery_escalation.panel(plan, request.user),
+        'compensation': compensation.panel(plan, request.user)})
 
 
 @operator_view
@@ -278,3 +281,57 @@ def gateway_stop_state(request):
     response = JsonResponse({'epoch': current}, status=200 if current else 503)
     response['Cache-Control'] = 'no-store, private'
     return response
+
+
+@operator_view
+@require_POST
+def plan_compensation(request, pk):
+    _available()
+    get_object_or_404(visible(request.user), pk=pk)
+    action = request.POST.get('action')
+    if request.POST.get('confirm') != 'manual_only':
+        return render(request, 'dashboard/plan_error.html', {'pk': pk, 'error': 'Manual-only confirmation required.'}, status=400)
+    try:
+        if action == 'propose':
+            compensation.propose(request.user, pk, request.POST.get('revision', ''), request.POST.get('note', ''))
+        else:
+            compensation.advance(request.user, pk, action, request.POST.get('revision', ''), request.POST.get('note', ''))
+    except WorkflowConflict as exc:
+        return render(request, 'dashboard/plan_error.html', {'pk': pk, 'error': str(exc)}, status=409)
+    messages.info(request, 'Manual evidence recorded. No external action or fence release.')
+    return redirect('dashboard:plan_detail', pk=pk)
+
+
+@operator_view
+@require_http_methods(['GET', 'POST'])
+def config_rollback(request):
+    if not controlled_rollback.available():
+        raise Http404
+    actor = request.user
+    can_propose = actor.has_perms(['dashboard.run_configrollback', 'mcp.change_systemsetting'])
+    if not (can_propose or actor.has_perm('dashboard.review_configrollback')
+            or actor.has_perm('dashboard.verify_configrollback')):
+        raise PermissionDenied
+    if request.method == 'POST':
+        if request.POST.get('confirm') != 'config_only':
+            return render(request, 'dashboard/stop_error.html', {'error': 'Explicit configuration-only confirmation required.'}, status=400)
+        try:
+            action = request.POST.get('action')
+            if action == 'propose':
+                try:
+                    version = int(request.POST.get('version', ''))
+                except (ValueError, TypeError):
+                    raise WorkflowConflict('Current configuration version required.') from None
+                controlled_rollback.propose(actor, request.POST.get('before', ''), version,
+                    request.POST.get('after', ''))
+            else:
+                case = get_object_or_404(controlled_rollback.visible(actor), pk=request.POST.get('case') if (request.POST.get('case') or '').isdigit() else 0)
+                controlled_rollback.advance(actor, case.pk, action, request.POST.get('revision', ''))
+        except WorkflowConflict as exc:
+            return render(request, 'dashboard/stop_error.html', {'error': str(exc)}, status=409)
+        messages.info(request, 'Configuration case updated. No external infrastructure command executed.')
+        return redirect('dashboard:config_rollback')
+    setting = SystemSetting.objects.filter(key=controlled_rollback.KEY).first()
+    page = Paginator(controlled_rollback.visible(actor).order_by('-pk'), 25).get_page(request.GET.get('page'))
+    return render(request, 'dashboard/config_rollback.html', {'setting': setting, 'can_propose': can_propose,
+        'rows': [(row, controlled_rollback.actions(row, actor)) for row in page], 'page': page})

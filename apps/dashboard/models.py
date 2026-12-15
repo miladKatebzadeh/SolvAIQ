@@ -211,3 +211,47 @@ class RemediationStopControl(models.Model):
             ('stop_remediation', 'Can stop secure remediation and request resumption'),
             ('resume_remediation', 'Can independently approve secure remediation resumption'),
         ]
+
+
+class CompensationCase(models.Model):
+    """Human-only handoff for an irreversible live restart."""
+    escalation = models.OneToOneField(RecoveryEscalation, on_delete=models.PROTECT, related_name='compensation')
+    snapshot = models.JSONField()
+    proposal = models.TextField()
+    revision = models.CharField(max_length=64)
+    state = models.CharField(max_length=20, default='proposed')
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    expires_at = models.DateTimeField()
+    report = models.TextField(blank=True)
+    review_note = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        permissions = [
+            ('review_compensationcase', 'Can review a manual compensation proposal'),
+            ('verify_compensationcase', 'Can independently review compensation evidence'),
+        ]
+
+
+class ControlledConfigChange(models.Model):
+    """One bounded reversible setting change; no external provider execution."""
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    approver = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    rollback_approver = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    verifier = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    snapshot = models.JSONField()
+    revision = models.CharField(max_length=64)
+    state = models.CharField(max_length=24, default='proposed')
+    expected_version = models.PositiveBigIntegerField()
+    epoch = models.UUIDField()
+    expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        permissions = [
+            ('run_configrollback', 'Can propose and apply a bounded configuration change or restore'),
+            ('review_configrollback', 'Can independently grant a configuration change or restore'),
+            ('verify_configrollback', 'Can independently verify a configuration restore'),
+        ]
