@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 
 from .gateway import Gateway, Ledger
 from .provider import DockerProxy
+from .wsgi import matching_epoch
 
 CID = "a" * 64
 TOKEN = "x" * 48
@@ -199,3 +200,22 @@ class GatewayTests(unittest.TestCase):
             proxy.inspect("../bad")
         with self.assertRaises(ValueError):
             DockerProxy("/var/run/docker.sock")
+
+    def test_combined_interlock_fails_closed_on_remote_change(self):
+        epoch = self.payload["epoch"]
+        remote = Mock(return_value=None)
+        app = self.new_app()
+        local = app.enabled_epoch
+        app.enabled_epoch = lambda: matching_epoch(local, remote)
+        self.assertEqual(self.call(app=app)[0], 503)
+        self.provider.inspect.assert_not_called()
+        remote.side_effect = [epoch, None]
+        self.assertEqual(self.call(app=app)[0], 409)
+        self.provider.restart.assert_not_called()
+
+    def test_combined_interlock_rechecks_local_after_remote(self):
+        epoch = str(uuid.uuid4())
+        local = Mock(side_effect=[epoch, None])
+        self.assertIsNone(matching_epoch(local, lambda: epoch))
+        self.assertEqual(matching_epoch(lambda: epoch, lambda: epoch), epoch)
+        self.assertIsNone(matching_epoch(lambda: epoch, Mock(side_effect=OSError)))

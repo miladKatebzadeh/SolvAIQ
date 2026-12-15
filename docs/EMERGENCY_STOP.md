@@ -48,3 +48,27 @@ and end-to-end checks.
 
 Read-only recovery and audit remain available while dispatch is stopped.
 All tests use mocks/temporary files and databases; no real provider changes.
+
+
+## Phase 12.6b — online stop-state interlock
+
+Migration 0013 and its original model and revocation behavior are preserved.
+Migration 0014 adds a five-minute resume-request expiry. Pending requests
+without a timestamp (from the earlier version) cannot be approved; submit a
+fresh request. Stop and the independent local epoch file remain mandatory.
+
+The WSGI gateway additionally checks the Django epoch over private HTTPS at
+both existing gateway checks; the protected local file is re-read after the
+network request. Missing credentials/configuration, stale/mismatching epochs,
+disabled features, invalid responses and connection failure deny execution.
+The envelope remains the existing v2 with field epoch. No protocol rename.
+
+Configure OPSHUB_REMEDIATION_STOP_READ_TOKEN on Django and
+OPSHUB_GATEWAY_STOP_READ_TOKEN, OPSHUB_GATEWAY_STOP_ORIGIN and optionally
+OPSHUB_GATEWAY_STOP_CA_FILE on the gateway. The credential must be separate
+from the preflight and mutation credentials. Route GET
+/api/remediation/stop-state/ privately to the primary database with no caching
+or retries. Keep the existing local enabled:<uuid> file format and deployment
+procedure. No central confirmation of gateway state or cancellation of an
+in-flight request is implied. Keep live execution disabled until deployment,
+isolation and race/partition checks are verified.

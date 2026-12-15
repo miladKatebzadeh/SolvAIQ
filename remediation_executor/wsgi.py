@@ -9,6 +9,18 @@ from pathlib import Path
 
 from .gateway import Gateway, Ledger, decode
 from .provider import DockerProxy
+from .stop_client import StopClient
+
+
+def matching_epoch(local, remote):
+    """Both independent controls must agree. Re-read local after remote I/O."""
+    try:
+        value = local()
+        if value is not None and remote() == value and local() == value:
+            return value
+    except Exception:
+        pass
+    return None
 
 
 def create_app():
@@ -32,5 +44,10 @@ def create_app():
         except (OSError, ValueError, UnicodeError):
             return None
 
+    read_token = os.environ['OPSHUB_GATEWAY_STOP_READ_TOKEN']
+    if read_token == token:
+        raise ValueError('Separate stop-state credential required')
+    control = StopClient(os.environ['OPSHUB_GATEWAY_STOP_ORIGIN'], read_token,
+                         os.environ.get('OPSHUB_GATEWAY_STOP_CA_FILE'))
     return Gateway(token=token, targets=targets, ledger=ledger, provider=provider,
-                   enabled_epoch=enabled_epoch)
+                   enabled_epoch=lambda: matching_epoch(enabled_epoch, control))

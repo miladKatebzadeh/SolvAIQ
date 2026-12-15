@@ -201,6 +201,7 @@ class RemediationStopControl(models.Model):
     id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
     stopped = models.BooleanField(default=True)
     epoch = models.UUIDField(default=uuid.uuid4, editable=False)
+    resume_requested_at = models.DateTimeField(null=True, blank=True)
     resume_requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
         null=True, blank=True, related_name='+')
 

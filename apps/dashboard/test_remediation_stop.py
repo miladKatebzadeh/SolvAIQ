@@ -1,3 +1,4 @@
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -5,6 +6,7 @@ from django.contrib.auth.models import Permission
 from django.core.exceptions import PermissionDenied
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.audit.models import AuditEvent
 from .models import RemediationDispatch, RemediationStopControl
@@ -124,3 +126,29 @@ class StopTests(LiveFixture, TestCase):
         self.assertIsNone(stop.active_epoch())
         with self.assertRaises(PermissionDenied):
             stop.change(self.owner, 'stop', '', 'Unauthorized')
+
+    def test_expired_resume_requires_fresh_request(self):
+        self.stop_now()
+        request = self.request_resume()
+        RemediationStopControl.objects.filter(pk=1).update(
+            resume_requested_at=timezone.now() - timedelta(minutes=5))
+        with self.assertRaises(WorkflowConflict):
+            self.resume(request)
+        self.assertIsNone(stop.active_epoch())
+        replacement = self.request_resume()
+        self.assertNotEqual(replacement.epoch, request.epoch)
+        self.resume(replacement)
+        self.assertIsNotNone(stop.active_epoch())
+
+    @override_settings(OPSHUB_REMEDIATION_STOP_READ_TOKEN='separate-test-read-token-123456789')
+    def test_private_stop_state_auth_and_disabled_execution(self):
+        client = Client()
+        url = '/api/remediation/stop-state/'
+        self.assertEqual(client.get(url).status_code, 403)
+        self.assertEqual(client.get(url, HTTP_AUTHORIZATION='Bearer invalid').status_code, 403)
+        with self.settings(OPSHUB_REMEDIATION_EXECUTION_ENABLED=False):
+            response = client.get(url, HTTP_AUTHORIZATION='Bearer separate-test-read-token-123456789')
+        self.assertEqual(response.status_code, 503)
+        self.assertIsNone(response.json()['epoch'])
+        self.assertIn('no-store', response['Cache-Control'])
+        self.assertEqual(client.post(url).status_code, 405)
