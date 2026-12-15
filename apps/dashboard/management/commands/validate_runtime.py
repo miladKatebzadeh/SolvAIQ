@@ -26,6 +26,9 @@ class Command(BaseCommand):
             errors.append('FLOWER_BASIC_AUTH')
         if not settings.OPSHUB_DJANGO_UI_ENABLED or not settings.OPSHUB_PDF_ASYNC:
             errors.append('runtime feature flags')
+        if settings.OPSHUB_HARDENED_RUNTIME:
+            from config.hardening import errors as hardened_errors
+            errors.extend(hardened_errors())
         if errors:
             raise CommandError('Configure valid runtime values: ' + ', '.join(errors))
         self.stdout.write('Runtime credential validation passed.')

@@ -6,6 +6,7 @@ import os
 import re
 import sqlite3
 import uuid
+from threading import BoundedSemaphore
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from contextlib import contextmanager, closing
@@ -134,7 +135,11 @@ class Ledger:
             self._schema(db)
 
     def assert_current(self):
-        if private_ledger_identity(self.path) != self.identity:
+        try:
+            current = private_ledger_identity(self.path)
+        except (ValueError, OSError):
+            raise RuntimeError("ledger unavailable or unsafe") from None
+        if current != self.identity:
             raise RuntimeError("ledger replaced; manual reconciliation required")
 
     @staticmethod
@@ -217,6 +222,7 @@ class Gateway:
         self.token = ("Bearer " + token).encode("ascii")
         self.targets = {t["resource"]: dict(t) for t in targets}
         self.ledger, self.provider, self.enabled_epoch, self.clock = ledger, provider, enabled_epoch, clock
+        self._slots = BoundedSemaphore(4)
 
     def handle(self, envelope, key):
         deadline = validate(envelope, key, self.clock())
@@ -272,7 +278,13 @@ class Gateway:
                     raw = environ["wsgi.input"].read(length)
                     if len(raw) != length:
                         raise ValueError("incomplete body")
-                    status, reply = self.handle(decode(raw), environ.get("HTTP_IDEMPOTENCY_KEY"))
+                    if not self._slots.acquire(blocking=False):
+                        status = 503
+                    else:
+                        try:
+                            status, reply = self.handle(decode(raw), environ.get("HTTP_IDEMPOTENCY_KEY"))
+                        finally:
+                            self._slots.release()
         except (ValueError, TypeError, UnicodeError, RecursionError):
             status = 400
         except Exception:

@@ -1,0 +1,54 @@
+# Optional local staging profile. Use with compose.yaml, never by itself.
+# Network membership is segmentation, not an external egress firewall.
+services:
+  postgres:
+    networks: [database]
+  redis:
+    networks: [broker]
+  cache:
+    networks: [telemetry]
+  migrate:
+    networks: [database]
+    extra_hosts: !reset []
+    environment:
+      OPSHUB_HARDENED_RUNTIME: "1"
+  web:
+    networks: [database, broker, telemetry, integrations]
+    environment:
+      OPSHUB_HARDENED_RUNTIME: "1"
+  diagnostics:
+    networks: [database, broker, integrations]
+    environment:
+      OPSHUB_HARDENED_RUNTIME: "1"
+  maintenance:
+    networks: [database, broker, telemetry, integrations]
+    environment:
+      OPSHUB_HARDENED_RUNTIME: "1"
+  knowledge:
+    networks: [database, broker, integrations]
+    environment:
+      OPSHUB_HARDENED_RUNTIME: "1"
+  collector:
+    networks: [database, broker, telemetry, integrations]
+    environment:
+      OPSHUB_HARDENED_RUNTIME: "1"
+  pdf:
+    networks: [database, broker, integrations]
+    environment:
+      OPSHUB_HARDENED_RUNTIME: "1"
+  beat:
+    networks: [broker]
+    extra_hosts: !reset []
+    environment:
+      OPSHUB_HARDENED_RUNTIME: "1"
+  flower:
+    networks: [broker, management]
+networks:
+  database:
+    internal: true
+  broker:
+    internal: true
+  telemetry:
+    internal: true
+  integrations: {}
+  management: {}

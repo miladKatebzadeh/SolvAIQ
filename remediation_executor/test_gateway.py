@@ -283,3 +283,15 @@ class GatewayTests(unittest.TestCase):
             Ledger(self.path)
         self.assertEqual(self.call()[0], 503)
         self.provider.restart.assert_not_called()
+
+    def test_saturated_gateway_denies_before_claim(self):
+        for _ in range(4):
+            self.assertTrue(self.app._slots.acquire(blocking=False))
+        try:
+            self.assertEqual(self.call()[0], 503)
+            self.assertEqual(self.state(), [])
+            self.provider.inspect.assert_not_called()
+        finally:
+            for _ in range(4):
+                self.app._slots.release()
+        self.assertEqual(self.call()[0], 202)
