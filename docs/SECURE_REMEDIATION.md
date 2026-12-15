@@ -97,3 +97,69 @@ recovery, plan transition or rollback. The existing rehearsal receipt
 remains simulation-only. Audit records start and final status, not
 provider contents. Tests use mocked transport; no actual target or
 read-only proxy deployment has been tested.
+
+
+## 12.3 — restricted live restart dispatch client
+
+This increment implements the Django live-authorization and dispatch side of
+a deliberately narrow HTTPS gateway contract. It does NOT implement or deploy
+the gateway server. Do not enable it until the independently secured gateway,
+legacy credential isolation, emergency stop, and disposable-target acceptance
+are in place. No provider was called in development. Default off; local
+controlled workflow and PostgreSQL required, with recovery verification enabled.
+Migration 0011. New permissions review_remediationdispatch (existing approver)
+and run_remediationdispatch (existing owner); not assigned automatically.
+
+The read-only preflight now requires Docker State.StartedAt (strict UTC
+timestamp) to bind the observed lifetime. Existing preflight receipts without
+that field cannot authorize dispatch. Only exited or explicitly unhealthy
+running targets qualify, with exact full ID, name, non-production environment,
+opt-in labels and consistent current state. The existing policy, approval,
+permissions, scope, simulation, freshness and snapshot checks still apply.
+Separate explicit live grant by the independent approver, then separate
+confirmed owner POST, expires in at most 30 seconds and never beyond the
+inspection expiry. GET does not submit. No LLM or scheduler dispatch.
+
+The separately deployed HTTPS gateway origin and dedicated token are configured
+with OPSHUB_REMEDIATION_GATEWAY_URL, OPSHUB_REMEDIATION_GATEWAY_TOKEN and
+optional OPSHUB_REMEDIATION_GATEWAY_CA_FILE. Must differ from inspection origin
+and credential. No arbitrary URL, redirect, provider command, shell or Docker
+socket. Enabling the feature is not a guarantee the gateway is safe.
+
+Contract: POST /v1/restart with Authorization Bearer, Idempotency-Key UUID,
+JSON object {version:1, request_id, target, expected_observation, expires_at}.
+Target is the deployment-bound Docker full ID, exact resource, kind and
+environment. Observation is the strict bounded preflight projection.
+Gateway must independently authenticate and authorize the exact allowlisted
+non-production target on the same daemon as inspection; enforce its own
+global stop, deadline and durable idempotency by request ID before mutation;
+reject replay, mismatched state/lifetime, labels, identity or policy; serialize
+per-target operations and perform only the fixed restart. Do not trust a
+client-provided environment label alone. Gateway must retain outcome records
+for later independent reconciliation. This client cannot verify those
+server-side guarantees. Deployment must prevent general-purpose credentials,
+arbitrary egress and access to production. No generic Docker API proxy is
+sufficient. The only recognized reply is HTTP 202 with exactly
+{request_id: <matching UUID>, status: "accepted"}.
+Acknowledged means gateway accepted the request, NOT restart success or health.
+Any other response/transport failure is unknown, never safe to retry.
+Timeouts are 3s connect/read and cooperative 8s budget, not a hard deadline.
+
+Before outbound I/O commit a claim and audit atomically; move plan to existing
+manual state to prevent repeat start, with explicit claim note, not a proof of
+execution. Release DB locks before network. No automatic retry even after
+crash, timeout or cancellation; claim remains consumed. Database conditional
+unique constraints permanently fence claimed resource names and full IDs
+across plans until a future explicit reconciliation/release feature. This is
+intentionally conservative; do not delete receipts to bypass fences. One
+claim per plan/preflight. No claim of exactly-once provider execution.
+Process configuration and permission checks cannot prevent a race with
+revocation/cancellation after commit; gateway enforcement is essential.
+Manual out-of-band actions and other legacy paths are not fenced by this
+client. Cancellation is not a stop or rollback. Unknown/claimed attempts
+cannot submit a normal outcome or pass verification; acknowledged attempts
+still require human outcome and existing recovery verification. No automatic
+incident resolution, retry, rollback, or reconciliation. The request status
+and ID remain visible to participants even if feature is disabled.
+No integration with an actual gateway, credentials, Docker daemon or
+production target tested. Tests use mock HTTP and PostgreSQL concurrency.

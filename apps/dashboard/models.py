@@ -1,3 +1,5 @@
+import uuid
+
 from django.conf import settings
 from django.db import models
 
@@ -149,3 +151,31 @@ class RemediationPreflight(models.Model):
 
     class Meta:
         permissions = [('run_remediationpreflight', 'Can request one live read-only target observation')]
+
+
+class RemediationDispatch(models.Model):
+    """Independent live grant and permanent one-shot fence until reconciliation exists."""
+    plan = models.OneToOneField(RemediationPlan, on_delete=models.PROTECT, related_name='dispatch')
+    preflight = models.OneToOneField(RemediationPreflight, on_delete=models.PROTECT)
+    reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    revision = models.CharField(max_length=64)
+    request_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    resource = models.CharField(max_length=255)
+    container_id = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    claimed_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=16, default='ready')
+
+    class Meta:
+        permissions = [
+            ('review_remediationdispatch', 'Can grant one live restart request'),
+            ('run_remediationdispatch', 'Can dispatch one approved live restart request'),
+        ]
+        constraints = [
+            models.UniqueConstraint(fields=['resource'], condition=models.Q(claimed_at__isnull=False),
+                name='dashboard_dispatch_resource_once'),
+            models.UniqueConstraint(fields=['container_id'], condition=models.Q(claimed_at__isnull=False),
+                name='dashboard_dispatch_container_once'),
+        ]

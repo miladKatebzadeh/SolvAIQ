@@ -227,7 +227,11 @@ def actions_for(plan, actor, *, policy=None):
             if not run or not _busy(run):
                 actions.append(('start', 'Record start of manual work'))
     if state == S.MANUAL and owner and proposer(actor):
-        actions += [('report', 'Submit manual outcome for verification')]
+        # A live claim (even after feature disablement) is not a manual outcome.
+        # Unknown or interrupted attempts require reconciliation before reporting.
+        dispatch = getattr(plan, 'dispatch', None)
+        if not dispatch or dispatch.claimed_at is None or (dispatch.status == 'acknowledged' and settings.OPSHUB_RECOVERY_VERIFICATION_ENABLED):
+            actions += [('report', 'Submit manual outcome for verification')]
     if state == S.VERIFY and not owner and verifier(actor):
         check = getattr(plan, 'recovery', None)
         if not check or check.status == 'recovered':
