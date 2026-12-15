@@ -358,3 +358,77 @@ Topology and ML flags remain optional dependencies for their respective
 panels. Disabled feature/hosted access rejected. Tests exercise access,
 CSRF, review attribution, producer freshness, no writes on GET, own-job
 isolation, advisory separation, filtering and detail views.
+
+
+## 10.8 — retrospective end-to-end evaluation
+
+Run on a stable local database copy with collectors, workers, users and
+other writers stopped. Enable the existing local controlled ML incident
+configuration. This command never starts collectors, calls Ollama, uses
+providers, creates incidents, executes remediation, or mutates the ledger.
+
+```sh
+python manage.py evaluate_aiops /secure/path/labels.json
+python manage.py evaluate_aiops /secure/path/labels.json --include-dependencies
+```
+
+Use independent incident ground truth, not OpsHub detections as labels.
+UTF-8 JSON up to 1 MiB, 1–50 nonoverlapping windows per exact source/resource,
+unique case IDs, timezone-aware ISO timestamps, 0 < window length <= 7 days,
+all windows completed before analysis. Example (illustrative, not real data):
+
+```json
+{"version":1,"cases":[{"id":"outage-1","source":"docker","resource":"api","start":"2026-01-01T10:00:00Z","end":"2026-01-01T11:00:00Z","failure":true,"recovered_at":"2026-01-01T10:20:00Z","correlation_event_ids":null,"diagnostic_labels":[]},{"id":"normal-1","source":"docker","resource":"api","start":"2026-01-01T12:00:00Z","end":"2026-01-01T13:00:00Z","failure":false,"recovered_at":null,"correlation_event_ids":null,"diagnostic_labels":[]}]}
+```
+
+Positive window start is independently determined failure onset; negative
+window has no known failure. Use exhaustive labels in that resource/window;
+do not select only successful detections. End is exclusive. Eligible actual
+incident created/occurrence/reopened events (not ML advisory events) in
+the window count as detection; after labeled recovery they count only as
+late events. MTTD uses earliest timely recording, only detected positive
+windows. Misses are explicit FN, never zero latency. Precision, recall, F1
+and FPR = FP/(FP+TN) are window-level, not per signal or fleet totals.
+Recovery time is independent supplied restoration time; the
+labeled_time_to_restore metric measures onset-to-restoration (MTTR for
+these labeled cases), not observed execution duration or proof OpsHub
+caused recovery. Also report detection-to-restoration, explicitly missing
+recovery labels, counts, arithmetic mean and nearest-rank p50/p95/max.
+Deduplication proxy: number of distinct timely incident IDs beyond one in
+a detected positive window; multiple records or IDs may be legitimate
+different faults, so this is not a verified duplicate rate.
+
+Optional correlation_event_ids: null for unreviewed or list (including []
+for independently labeled empty set) of up to 20 actual event IDs in
+the preceding inclusive 300 seconds before the earliest timely detection,
+excluding the anchor. If there is no detection, report no_anchor, not
+perfect accuracy. Validate labeled events exist and are eligible; labels
+can reference resources outside the configured graph. Score actual event
+IDs only, micro precision/recall/F1, expose bounded/truncated evaluations.
+Current declared topology/review state, not reconstructed historical graph.
+ML signal association accuracy and causal accuracy are not evaluated.
+
+Diagnostic latency: all jobs linked to timely detected incident IDs queued
+inside the same window and at/after that incident's first qualifying event.
+Queue time (created to started), run time (started to finished), end-to-end
+(created to finished) include valid complete/failed jobs; detection to
+successful completion requires complete and engine_status ok. Count
+unfinished, invalid timing, failed and successful jobs separately.
+Optional diagnostic_labels list of {job_id,report_sha256,correct} for
+independently reviewed successful reports; boolean correct, one label per
+job, max 20 per case. Use report_digest(job.result) from this module on
+the frozen database to obtain the canonical sorted JSON SHA-256. This
+binds the review to that report, not a proof of reviewer independence.
+Accuracy = correct/reviewed; report unreviewed successful jobs. No LLM
+judge or automatic verification of root cause.
+
+Null ratios/distributions mean no denominator, not zero or perfection.
+Caps: 100 actual event rows and 20 job rows per case; overflow aborts
+rather than silently biasing metrics. Correlation keeps its existing
+bounded output. Report dataset hash, case aliases, aggregate counts and
+latencies, no raw reports, questions, resource names, logs or credentials.
+Evaluation elapsed time measures this offline command, not live request
+latency. Current ledger event identities may reflect later metadata edits.
+Frozen copy requirement is operational, not enforced across queries;
+concurrent writers invalidate results. No absolute promotion threshold,
+production benchmark or measured improvement is claimed.
