@@ -170,3 +170,51 @@ row caps. No automatic grouping into new incidents, notification,
 suppression, scoring, diagnosis or remediation. No claim of causal
 inference, production accuracy or performance. Next: advisory incident
 prioritization using explicit policy, not learned causal confidence.
+
+
+## 10.4 — explainable incident prioritization
+
+Local read-only triage preview using the 10.2 feature/configuration gate.
+No schema migration, scheduler, package, model, state change or API.
+```sh
+python manage.py prioritize_incidents
+python manage.py prioritize_incidents --source docker --resource api
+python manage.py prioritize_incidents --include-dependencies
+```
+
+Versioned policy incident_triage_v1 assigns base points critical=76,
+high=51, medium=26, low=1. Within that severity tier only, add:
+- 6 for a valid ledger update in the last five minutes.
+- 2 per additional recorded lifetime occurrence, capped at 6.
+- 6 for any current, captured, non-dismissed detector signal matching the
+  fresh producer snapshot on the exact Docker resource (not proof of the
+  incident cause or container lifetime; pending is not reviewed evidence).
+- 2 per distinct declared upstream resource with an actual incident event
+  within five minutes of analysis, capped at 6. This optional context
+  requires an eligible recent event anchor and enabled dependency graph.
+
+Total 1–100, maximum secondary 24; no lower severity outranks a higher
+severity. These are policy points, not confidence percentages. Scores are
+not trained, calibrated or a severity change. Old critical incidents retain
+precedence; old ledger updates do not prove continuing failure. Prediction
+and drift may appear as separate ML context but add no detector points.
+Multiple algorithms/metrics from one sample add at most one bonus.
+The ML check uses the bounded 10.1 fleet preview and 10.2 captured snapshots;
+missing coverage is not evidence of normal behavior. No ML score comparisons.
+Advisories (metadata marker OR durable relation) are returned separately,
+unscored, even if a marker is removed or severity is changed. Closed
+incidents are excluded. Only known source, active status and severity
+enums are eligible. Exact optional filters.
+
+Select at most 20 ordinary incidents by existing severity, descending
+last_seen, then ID before computing scores; return a separate most-recent
+20 advisories. Coverage flags truncation. Ranked order is guaranteed only
+within this candidate pool, not global across a larger incident backlog.
+Tie-break by recent ledger update, latest last_seen, then ID. Optional
+dependency lookup reuses bounded 10.3 correlation for each eligible
+incident and returns event IDs and paths, not inferred failure propagation.
+No historical topology reconstruction or causal claim. Per-query caps are
+not database scan limits; benchmark before frequent fleet-wide use.
+Current reads are not an atomic snapshot. No raw scores, logs, title,
+description or arbitrary payload copied. No automatic promotion, diagnosis
+or authorization. No production policy calibration or throughput results.
