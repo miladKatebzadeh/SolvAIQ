@@ -212,6 +212,7 @@ def retrieval_view(query, retrieval):
             for rank, hit in enumerate(hits[:3], start=1)
             if isinstance(hit, dict)
         ],
+        **({"contextual_retrieval": trace_data(retrieval["contextual_retrieval"])} if "contextual_retrieval" in retrieval else {}),
         "score_note": "Ranking scores/distances are not calibrated confidence percentages.",
     }
 

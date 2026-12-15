@@ -331,3 +331,50 @@ and --include-vector are optional as before. Tests exercise actual SQL
 retrieval, curated bilingual aliases, negation/bounds, vector candidate
 deduplication and revision checks with mocked Chroma, and evaluation.
 No production dataset or live vector quality benchmark is supplied.
+
+
+## 8.5.6 — bounded neighboring runbook context
+
+Optional local BM25 extension after ranking, without changing existing
+chunk identities, embeddings or scores. Set OPSHUB_RAG_BM25_ENABLED=1
+and OPSHUB_RAG_CONTEXTUAL_ENABLED=1 in the runtime and restart. Default
+off. No migration, new dependencies, LLM summarization or reindex needed.
+
+For at most 12 ranked anchors from 8 active documents, reload current SQL
+text (max 262144 characters per document), reconstruct the existing
+Markdown chunks and compare the selected anchor's exact body to the
+current chunk. For Chroma-only anchors additionally require the current
+vector revision, or matching unversioned legacy state. Missing, oversized,
+changed, archived or unverifiable documents receive no extra context.
+This supplements the existing visibility and revision checks but does not
+make the entire cross-store read atomic. SQL-matching anchors can still
+be affected by a concurrent update after the read.
+
+Attach immediate previous/next chunks within the same section instance
+of the existing Markdown parser. Do not duplicate any selected anchor or already included
+neighbor. Each whole neighbor must fit 1200 characters and the combined
+neighbor text budget is 3600 characters. Oversized neighbors are skipped,
+not cut through a code block. Repeated identical headings in distinct sections do not share context.
+This is local neighbor expansion, not a complete parent-child tree index,
+semantic contextual embeddings, or generated document summaries.
+
+Result ordering, anchor text, scores, and document limit are unchanged.
+Each enriched result adds a context object with document ID, anchor
+chunk, exact anchor SHA-256, and neighbor chunk numbers/text/SHA-256.
+The response contextual_retrieval metadata reports counts and skip
+reasons. Hashes identify exact returned chunk bodies, not signed
+citations or a verification of factual accuracy. The existing diagnostic
+prompt appends labeled ranked anchors and neighbors after its ordinary
+compaction budget, with a separate maximum 7200-character content budget
+(three anchors at 1200 each plus 3600 neighbor characters), plus labels.
+This material remains untrusted reference material, not telemetry or
+permission to execute. The trace includes only the contextual metadata
+counts, not new neighbor text. Other clients can use context separately.
+
+Existing document-level evaluate_rag metrics cannot establish the benefit
+of added neighboring text. Evaluation explicitly disables this extension
+to preserve comparable ranking baselines; context relevance and answer
+faithfulness require separately labeled chunk/answer evaluation. Tests
+cover matching and stale anchors, revision and archive gates, budget and
+duplicate suppression, SQL retrieval and diagnostic prompt integration.
+Production answer quality and latency remain unmeasured.

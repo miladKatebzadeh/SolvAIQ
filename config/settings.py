@@ -250,3 +250,8 @@ if OPSHUB_RAG_RERANK_ENABLED and (not OPSHUB_RAG_BM25_ENABLED or os.getenv('OPSH
 OPSHUB_RAG_QUERY_EXPANSION_ENABLED = os.getenv('OPSHUB_RAG_QUERY_EXPANSION_ENABLED', '0') == '1'
 if OPSHUB_RAG_QUERY_EXPANSION_ENABLED and (not OPSHUB_RAG_BM25_ENABLED or os.getenv('OPSHUB_WORKSPACE_ID')):
     raise RuntimeError('RAG query expansion requires local BM25.')
+
+# Optional SQL-verified neighboring runbook context after ranking.
+OPSHUB_RAG_CONTEXTUAL_ENABLED = os.getenv('OPSHUB_RAG_CONTEXTUAL_ENABLED', '0') == '1'
+if OPSHUB_RAG_CONTEXTUAL_ENABLED and (not OPSHUB_RAG_BM25_ENABLED or os.getenv('OPSHUB_WORKSPACE_ID')):
+    raise RuntimeError('Contextual retrieval requires local BM25.')

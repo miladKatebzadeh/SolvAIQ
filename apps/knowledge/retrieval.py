@@ -288,9 +288,10 @@ def _score_candidate(candidate, query_terms, incident_family):
     return candidate
 
 
-def retrieve_runbooks(query, incident_family=None, limit=3, *, advanced=None, use_vector=True, lexical_index=None, rerank_enabled=None, expansion_enabled=None):
+def retrieve_runbooks(query, incident_family=None, limit=3, *, advanced=None, use_vector=True, lexical_index=None, rerank_enabled=None, expansion_enabled=None, contextual_enabled=None):
     """Hybrid metadata-aware retrieval with a lexical relevance gate."""
     advanced = settings.OPSHUB_RAG_BM25_ENABLED if advanced is None else advanced
+    contextual = advanced and (settings.OPSHUB_RAG_CONTEXTUAL_ENABLED if contextual_enabled is None else contextual_enabled)
     expanding = advanced and (settings.OPSHUB_RAG_QUERY_EXPANSION_ENABLED if expansion_enabled is None else expansion_enabled)
     reranking = advanced and (settings.OPSHUB_RAG_RERANK_ENABLED if rerank_enabled is None else rerank_enabled)
     indexed = advanced and (settings.OPSHUB_RAG_LEXICAL_INDEX_ENABLED if lexical_index is None else lexical_index)
@@ -310,6 +311,7 @@ def retrieve_runbooks(query, incident_family=None, limit=3, *, advanced=None, us
             "source": "none",
             "candidate_count": 0,
             "filters": [],
+            **({"contextual_retrieval": {"algorithm": "same_section_neighbors_v1", "status": "no_candidates", "anchors_enriched": 0, "context_chars": 0, "skipped": {}}} if contextual else {}),
             **({"query_expansion": expansion.metadata()} if expansion is not None else {}),
             **({"reranking": {"status": "no_candidates", "scored": 0, "elapsed_ms": 0}} if reranking else {}),
             **({"ranking": {"algorithm": "bm25_rrf_v1", "idf_scope": "candidate_pool",
@@ -385,6 +387,8 @@ def retrieve_runbooks(query, incident_family=None, limit=3, *, advanced=None, us
                 vector_rank=item["vector_rank"])
         if "rerank_score" in item:
             result.update(rerank_score=item["rerank_score"], rerank_rank=item["rerank_rank"])
+        if contextual:
+            result['_context_revision'] = item.get('index_revision')
         selected.append(result)
         if len(selected) >= limit:
             break
@@ -398,6 +402,11 @@ def retrieve_runbooks(query, incident_family=None, limit=3, *, advanced=None, us
         response["ranking"] = {"algorithm": "bm25_rrf_v1", "idf_scope": "candidate_pool",
             "lexical_candidate_backend": "postgres_fts_gin_v1" if indexed else "substring",
             "vector_weight": 0.4, "lexical_weight": 0.6, "rrf_k": bm25.RRF_K}
+    if contextual:
+        from apps.knowledge.contextual import augment
+        response['results'], response['contextual_retrieval'] = augment(selected)
+        for result in response['results']:
+            result.pop('_context_revision', None)
     if expansion is not None:
         response['query_expansion'] = expansion.metadata()
     if rerank_meta is not None:
