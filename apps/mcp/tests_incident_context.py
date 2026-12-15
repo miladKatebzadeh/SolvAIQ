@@ -170,6 +170,7 @@ class EvidenceContextTests(TestCase):
             allow_remediation=True,
             mcp_evidence={"status": "ok", "observations": {"get_live_observation": {"provider": "docker", "data": {"running": True}}}, "missing": []},
             incident_memory={"status": "matched", "cases": [{"plan_id": 99, "outcome": "historically_verified_recovery"}]},
+            graph_context={"status": "matched", "root": "grafana", "edges": [{"from": "grafana", "to": "database", "relation": "depends_on"}]},
         )
         tools.assert_not_called()
         self.assertFalse(result["agent_automation"]["agent_triggered"])
@@ -180,6 +181,8 @@ class EvidenceContextTests(TestCase):
         self.assertIn("RUNBOOK NEIGHBOR CONTEXT", llm_packet)
         self.assertIn("Runbook document 42 chunk 1 (ranked anchor", llm_packet)
         self.assertIn("Neighbor reference about memory checks", llm_packet)
+        self.assertIn("DECLARED DEPENDENCY GRAPH", llm_packet)
+        self.assertIn('"relation": "depends_on"', llm_packet)
         self.assertIn("HISTORICAL VERIFIED OUTCOMES", llm_packet)
         self.assertIn('"plan_id": 99', llm_packet)
         self.assertIn("STANDARD MCP OBSERVATIONS", llm_packet)

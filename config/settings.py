@@ -262,3 +262,10 @@ if OPSHUB_RAG_INCIDENT_MEMORY_ENABLED and (not OPSHUB_CONTROLLED_WORKFLOW_ENABLE
         or not OPSHUB_DJANGO_UI_ENABLED or not OPSHUB_RECOVERY_VERIFICATION_ENABLED
         or os.getenv('OPSHUB_WORKSPACE_ID')):
     raise RuntimeError('Incident memory requires local controlled workflow and recovery verification.')
+
+# Optional deployment-owned dependency graph for controlled incident diagnostics.
+OPSHUB_RAG_GRAPH_ENABLED = os.getenv('OPSHUB_RAG_GRAPH_ENABLED', '0') == '1'
+OPSHUB_RAG_GRAPH_JSON = os.getenv('OPSHUB_RAG_GRAPH_JSON', '')
+if OPSHUB_RAG_GRAPH_ENABLED and (not OPSHUB_CONTROLLED_WORKFLOW_ENABLED
+        or not OPSHUB_DJANGO_UI_ENABLED or os.getenv('OPSHUB_WORKSPACE_ID') or not OPSHUB_RAG_GRAPH_JSON):
+    raise RuntimeError('Graph retrieval requires local controlled workflow and graph configuration.')
