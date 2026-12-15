@@ -10,6 +10,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from django.conf import settings
 from .feedback import guidance
+from . import remediation_rehearsal
 from .models import DiagnosticJob
 from .views import operator_view
 from .workflow import (WorkflowConflict, actions_for, current_policy, effective_state, eligible, enabled,
@@ -139,7 +140,7 @@ def plan_detail(request, pk):
         'can_rate': (settings.OPSHUB_AGENTIC_FEEDBACK_ENABLED and plan.state == 'verify'
             and plan.owner_id != request.user.pk and verifier(request.user)
             and bool(plan.report_snapshot.get('action_candidates'))),
-        'events': plan.events.all()})
+        'events': plan.events.all(), 'rehearsal': remediation_rehearsal.panel(plan, request.user)})
 
 
 @operator_view
@@ -162,3 +163,25 @@ def plan_transition(request, pk):
         return redirect('dashboard:plan_detail', pk=pk)
     messages.success(request, 'Workflow state recorded. No infrastructure command was executed.')
     return redirect('dashboard:plan_detail', pk=pk)
+
+
+@operator_view
+@require_POST
+def plan_rehearsal(request, pk):
+    if not remediation_rehearsal.available():
+        raise Http404
+    get_object_or_404(visible(request.user), pk=pk)
+    action=request.POST.get('action')
+    revision=request.POST.get('revision','')
+    if action not in ('grant','simulate') or request.POST.get('confirm')!='yes':
+        return render(request,'dashboard/plan_error.html',{'pk':pk,
+            'error':'Explicit simulation-only confirmation is required.'},status=400)
+    try:
+        if action=='grant':
+            remediation_rehearsal.grant(request.user,pk,revision)
+        else:
+            remediation_rehearsal.simulate(request.user,pk,revision)
+    except WorkflowConflict as exc:
+        return render(request,'dashboard/plan_error.html',{'pk':pk,'error':str(exc)},status=409)
+    messages.success(request,'Simulation grant or receipt recorded. No provider was called or change authorized.')
+    return redirect('dashboard:plan_detail',pk=pk)

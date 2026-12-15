@@ -115,3 +115,23 @@ class RecoveryCheck(models.Model):
     deadline = models.DateTimeField()
     samples = models.JSONField(default=list, blank=True)
     baseline = models.CharField(max_length=64, blank=True)
+
+
+class RemediationRehearsal(models.Model):
+    """One simulation grant per plan. Never a live execution authorization."""
+    plan = models.OneToOneField(RemediationPlan, on_delete=models.PROTECT, related_name='rehearsal')
+    approval = models.OneToOneField(PlanEvent, on_delete=models.PROTECT)
+    reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    plan_digest = models.CharField(max_length=64)
+    target = models.JSONField()
+    revision = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    simulated_at = models.DateTimeField(null=True, blank=True)
+    result = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        permissions = [
+            ('review_remediationrehearsal', 'Can grant a remediation simulation'),
+            ('run_remediationrehearsal', 'Can consume a remediation simulation grant'),
+        ]
