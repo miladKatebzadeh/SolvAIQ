@@ -51,3 +51,49 @@ A container restart is not generally reversible; do not claim automatic
 rollback without a separately verified compensating operation. Before
 live action, isolate legacy execution, secure credentials, test on an
 explicit disposable non-production target and independently verify recovery.
+
+
+## 12.2 — one-shot live target preflight
+
+Apply dashboard migration 0010. Enable OPSHUB_REMEDIATION_PREFLIGHT_ENABLED=1
+only with local controlled rehearsal enabled. Configure a dedicated HTTPS
+origin (no path, credentials in URL, redirect or HTTP) using
+OPSHUB_REMEDIATION_PREFLIGHT_URL, dedicated bearer token via
+OPSHUB_REMEDIATION_PREFLIGHT_TOKEN, and optional trusted CA file via
+OPSHUB_REMEDIATION_PREFLIGHT_CA_FILE. Do not use a general Docker API
+credential or the legacy Docker socket/proxy. Deployment must enforce
+read-only GET /containers/<exact allowed full ID>/json at the proxy,
+deny all other paths/methods, restrict egress and DNS, and protect secrets.
+This code does not provision or verify the proxy's ACL, DNS or actual
+environment; labels are deployment assertions, not isolation guarantees.
+
+The owner must additionally hold dashboard.run_remediationpreflight.
+Current independent approval and rehearsal permissions, plan policy,
+scope, digest, static inventory and completed simulation receipt must
+all still match. Only one explicit CSRF-protected owner POST per rehearsal.
+No GET page-load I/O. No automatic retry, even on failure or crash.
+Commit a durable attempt before making the network read, release SQL locks
+during I/O, then re-lock and recheck scope, configuration, permissions and
+freshness before saving the bounded result. If invalidated during I/O,
+discard observation. Interrupted started records stay consumed. A fresh
+plan is required to try again. Concurrent cancellation/revocation can
+occur during a read; this is not a distributed authorization lock.
+
+The fixed GET uses TLS verification, no redirects, no environment proxies,
+3s connect/read timeouts, 1 MiB response cap and cooperative 8s elapsed
+budget (not a hard whole-request deadline, DNS/read stalls may overrun).
+Validate exact full ID and name, environment label
+com.opshub.environment equal to inventory and opt-in label
+com.opshub.remediation=enabled. Only stable running or exited state
+with consistent flags, bounded restart count and known optional health
+state is accepted. This is an observation, not readiness to restart.
+Store only typed status/running/restart count/health and match flags;
+no raw inspect data, logs, token, URL or environment variables. Revision
+binds proxy origin and CA path, not secret contents (token rotation is
+allowed). Freshness at most 60s from claim and no later than rehearsal
+and manual approval expiry. Stale or invalidated snapshots cannot be
+presented as fresh. No provider change, live action grant, automated
+recovery, plan transition or rollback. The existing rehearsal receipt
+remains simulation-only. Audit records start and final status, not
+provider contents. Tests use mocked transport; no actual target or
+read-only proxy deployment has been tested.
