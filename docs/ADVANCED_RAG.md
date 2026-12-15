@@ -146,3 +146,73 @@ metric math, validation and actual SQL retrieval on synthetic fixtures
 in SQLite and PostgreSQL; it does not measure production RAG quality.
 Next: corpus-wide indexed lexical retrieval, benchmark it against the
 same labeled datasets, then introduce and evaluate reranking.
+
+
+## 8.5.3 — PostgreSQL indexed lexical candidate retrieval
+
+Native partial GIN expression index over weighted title and body
+`tsvector` using explicit pg_catalog.simple configuration. No extension,
+separate search service, asynchronous reindex job or duplicated index rows.
+PostgreSQL maintains the index on inserts, updates, archival, restore and
+deletes, including bulk SQL writes. Collection visibility is checked in
+the same candidate query. The migration is PostgreSQL-only, concurrent,
+non-atomic and reversible; it skips SQLite. It is applied even when the
+runtime feature flag is off. Take a backup, schedule capacity for the initial
+index build (disk, CPU, WAL and I/O), avoid parallel migrators, and inspect
+the result before enabling. A failed concurrent build may leave an invalid
+index; retrying the migration drops only its invalid named index and rebuilds.
+The expression is versioned; future changes require a new migration.
+
+```sh
+python manage.py migrate knowledge
+```
+Set both flags in local PostgreSQL web and worker environments:
+```dotenv
+OPSHUB_RAG_BM25_ENABLED=1
+OPSHUB_RAG_LEXICAL_INDEX_ENABLED=1
+```
+Restart processes. Defaults remain off. SQLite and hosted deployments
+cannot enable this feature. Turn off only the lexical-index flag to return
+to substring candidate retrieval without dropping the index.
+
+This searches across all eligible documents using GIN, not just a
+recency-selected subset. It uses the first 16 weighted query terms,
+parameterized plainto_tsquery per term, OR union, ts_rank with title weight,
+and deterministic document-ID tie breaks; top 80 documents are passed to
+the existing Markdown chunker, BM25 and hybrid RRF. No user-controlled
+SQL or tsquery syntax. A three-second SQL query timeout is set locally,
+without extending a shorter existing timeout. Missing/invalid index or
+query failures fail explicitly rather than silently claim indexed retrieval.
+GIN availability does not guarantee planner use for every query (small
+tables or broad matches may favor sequential scans).
+
+Important coverage bounds: only active documents with at most 262144
+UTF-8 bytes of content are indexed, to bound vector construction and SQL
+materialization. Larger documents remain reachable via valid Chroma chunks;
+there is no full large-document lexical coverage yet. Corpus-wide *candidate
+search* over eligible documents is implemented, not global BM25 IDF,
+chunk-level posting lists, or language-specific stemming. Metadata in
+front matter is searchable as body text; separate JSON metadata fields
+are not indexed. Persian letter/digit normalization and identifier component
+splitting are supported, but normalization is not identical to Python
+tokenization. The existing lexical relevance gate, per-document cap,
+vector revision check and SQL archive gate remain. Recall and latency
+must be measured with real labeled data.
+
+Compare both configurations on the same isolated stable corpus:
+```sh
+python manage.py evaluate_rag /private/rag-cases.json --k 5 --repeats 3 > baseline.json
+python manage.py evaluate_rag /private/rag-cases.json --k 5 --repeats 3 --indexed > indexed.json
+```
+Both reports compare legacy against BM25; the second uses indexed candidates
+only for BM25. The report records indexed_bm25_requested and each retrieval
+response identifies the lexical candidate backend. Evaluation deliberately
+overrides the runtime flag in both directions. Run with --include-vector
+only when comparing identical provisioned vector state. No quality or
+latency improvement is claimed before actual benchmarks.
+
+CI tests real PostgreSQL GIN index existence/planner eligibility, multilingual
+matching, update/delete/archive visibility, rollback, large-document exclusion,
+deterministic retrieval and indexed evaluation. SQLite tests cover default
+compatibility and explicit unsupported-backend errors. No live Chroma or
+production performance validation is included.

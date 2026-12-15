@@ -231,3 +231,10 @@ if OPSHUB_DIAGNOSTIC_MCP_ENABLED and (
 
 # Opt-in bounded candidate-pool BM25 + reciprocal-rank fusion.
 OPSHUB_RAG_BM25_ENABLED = os.getenv('OPSHUB_RAG_BM25_ENABLED', '0') == '1'
+
+# PostgreSQL-native indexed candidate retrieval; BM25 remains the reranker.
+OPSHUB_RAG_LEXICAL_INDEX_ENABLED = os.getenv('OPSHUB_RAG_LEXICAL_INDEX_ENABLED', '0') == '1'
+if OPSHUB_RAG_LEXICAL_INDEX_ENABLED and (
+        not OPSHUB_RAG_BM25_ENABLED or DATABASES['default']['ENGINE'] != 'django.db.backends.postgresql'
+        or os.getenv('OPSHUB_WORKSPACE_ID')):
+    raise RuntimeError('Indexed RAG requires local PostgreSQL and BM25.')
