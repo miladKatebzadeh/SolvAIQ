@@ -101,11 +101,17 @@ def diagnose_job(job_id):
             job.owner.__dict__.pop(key, None)
         if not (job.owner.is_active and job.owner.is_staff and job.owner.has_perm('dashboard.add_diagnosticjob')):
             raise PermissionError('Operator access revoked.')
+    if incident and settings.OPSHUB_RAG_INCIDENT_MEMORY_ENABLED:
+        from .incident_memory import retrieve
+        memory = retrieve(job, job.owner)
+        if memory is not None:
+            extra['incident_memory'] = memory
     result = diagnose(prompt, allow_remediation=False, resource_scope=scope,
         routing_message=routing, observed_at=observed_at, **extra)
     report = _report(result)
-    if extra:
-        report['mcp_evidence'] = extra['mcp_evidence']
+    for key in ('mcp_evidence', 'incident_memory'):
+        if key in extra:
+            report[key] = extra[key]
     if review_scope:
         report['review_scope'] = review_scope
         if settings.OPSHUB_CONTROLLED_WORKFLOW_ENABLED and report['engine_status'] == 'ok':

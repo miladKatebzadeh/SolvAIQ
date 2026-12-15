@@ -378,3 +378,50 @@ faithfulness require separately labeled chunk/answer evaluation. Tests
 cover matching and stale anchors, revision and archive gates, budget and
 duplicate suppression, SQL retrieval and diagnostic prompt integration.
 Production answer quality and latency remain unmeasured.
+
+
+## 8.5.7 — verified historical incident outcomes
+
+An opt-in, local, read-only case memory over the existing authoritative
+workflow ledger. No separate memory database, vector writes, new model,
+migration or model training. Enable only with the local controlled Django
+workflow and recovery verification:
+```dotenv
+OPSHUB_RAG_INCIDENT_MEMORY_ENABLED=1
+```
+Requires OPSHUB_DJANGO_UI_ENABLED, OPSHUB_CONTROLLED_WORKFLOW_ENABLED and
+OPSHUB_RECOVERY_VERIFICATION_ENABLED, all enabled. Restart runtime processes.
+No effect on ordinary chat, hosted or unlinked analysis.
+
+Only incident-linked AI Lab jobs owned by an authorized workflow proposer
+can retrieve memory. Exact incident ID, source/resource/fingerprint and
+severity, strictly earlier occurrence count, 90-day verification window,
+up to 50 recent terminal events inspected and 3 cases returned. No
+cross-owner, cross-resource or fuzzy similarity search. A case must be
+a schema-2 independently passed plan with a matching digest, successful
+diagnostic snapshot, unchanged valid current policy, matching approval and
+manual-report chain and recorded recovered status with three ordered
+post-report observations spanning the stability window and fresh at pass
+time. Failed plans, unverified, same occurrence, missing recovery records,
+tampered snapshots and expired history are not positive memory. This
+validates the stored ledger, not a cryptographically immutable audit log.
+
+Only plan ID, earlier occurrence count, verification timestamp, outcome
+enum and validated catalog action kinds are projected. No raw evidence,
+notes, root-cause hypotheses, rationale, parameters, commands or identities.
+The model sees this as a separate historical reference packet after
+ordinary prompt compaction. The same projection is saved with the job
+and shown in its permission-gated detail page. It records a snapshot at
+analysis time, not a continuously updated verdict. Recovery cannot establish
+causation or that individual recorded manual actions were executed.
+No history authorizes a current change or bypasses existing workflow checks.
+No current recovery is inferred. Existing feedback ranking remains separate.
+
+This is exact recurrence retrieval, not general similar-incident retrieval,
+verified root-cause extraction, autonomous learning or a knowledge graph.
+Historical failures are excluded from positive memory, not used as a
+negative training set. Production utility, answer quality and recall
+require labeled recurrence evaluations. Document-level evaluate_rag
+does not evaluate incident memory. Tests use the real workflow, recovery
+telemetry and independently recorded pass, owner and occurrence isolation,
+integrity/policy checks and diagnostic integration.
