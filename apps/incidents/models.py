@@ -91,6 +91,7 @@ class MLSignalRecord(models.Model):
     captured_at = models.DateTimeField(auto_now_add=True)
     state = models.CharField(max_length=12, choices=State.choices, default=State.PENDING)
     decided_at = models.DateTimeField(null=True, blank=True)
+    decision_actor = models.CharField(max_length=160, blank=True, default='')
     incident = models.ForeignKey(Incident, related_name='ml_signals',
         on_delete=models.PROTECT, null=True, blank=True)
 

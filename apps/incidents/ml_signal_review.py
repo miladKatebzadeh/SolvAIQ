@@ -5,6 +5,8 @@ import os
 import re
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.utils import timezone
 
@@ -101,11 +103,31 @@ def _current(row):
     return now
 
 
+def browser_actor(actor, action):
+    """Re-read current authenticated staff and permissions inside the service."""
+    if not settings.OPSHUB_INTELLIGENCE_DASHBOARD_ENABLED:
+        raise PermissionDenied
+    if action not in ('capture','promote','dismiss') or not actor.is_authenticated:
+        raise PermissionDenied
+    current = get_user_model().objects.filter(pk=actor.pk,is_active=True,is_staff=True).first()
+    required = ['incidents.view_incident','incidents.view_mlsignalrecord']
+    required += ['incidents.add_mlsignalrecord'] if action=='capture' else ['incidents.change_mlsignalrecord']
+    if action=='promote':
+        required += ['incidents.add_incident','incidents.change_incident']
+    if current is None or not current.has_perms(required):
+        raise PermissionDenied
+    identity = 'user:'+str(current.pk)
+    if len(identity)>160:
+        raise PermissionDenied
+    return identity
+
+
 @transaction.atomic
-def review(signal_id, action):
+def review(signal_id, action, *, actor=None):
     require_local()
     if not isinstance(signal_id,str) or not SID.fullmatch(signal_id) or action not in ('promote','dismiss'):
         raise ReviewError('Provide a valid signal ID and explicit decision.')
+    identity = ACTOR if actor is None else browser_actor(actor,action)
     row = MLSignalRecord.objects.select_for_update().filter(pk=signal_id).first()
     if row is None:
         raise ReviewError('Signal not captured.')
@@ -117,7 +139,8 @@ def review(signal_id, action):
     if action=='dismiss':
         row.state=target
         row.decided_at=timezone.now()
-        row.save(update_fields=['state','decided_at'])
+        row.decision_actor=identity
+        row.save(update_fields=['state','decided_at','decision_actor'])
         return projection(row)
     if row.kind not in PROMOTABLE:
         raise ReviewError('Distribution drift is advisory only and cannot be promoted.')
@@ -148,15 +171,16 @@ def review(signal_id, action):
     # count for multiple detectors reporting the same container lifetime.
     if created:
         IncidentEvent.objects.create(incident=incident,event_type=IncidentEvent.EventType.CREATED,
-            actor=ACTOR,message=title,payload={'ml_advisory':True,'signal_id':row.pk})
+            actor=identity,message=title,payload={'ml_advisory':True,'signal_id':row.pk})
     else:
         IncidentEvent.objects.create(incident=incident,event_type=IncidentEvent.EventType.HANDOFF,
-            actor=ACTOR,message='Additional reviewed ML signal linked.',
+            actor=identity,message='Additional reviewed ML signal linked.',
             payload={'ml_advisory':True,'signal_id':row.pk})
     row.state=target
     row.decided_at=now
     row.incident=incident
-    row.save(update_fields=['state','decided_at','incident'])
+    row.decision_actor=identity
+    row.save(update_fields=['state','decided_at','incident','decision_actor'])
     return projection(row,now)
 
 

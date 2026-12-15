@@ -38,7 +38,7 @@ jobs:
           DB_NAME: /tmp/revive-ci.sqlite3
         run: |
           python manage.py check
-          python manage.py makemigrations dashboard knowledge collector audit --check --dry-run
+          python manage.py makemigrations dashboard knowledge collector audit incidents --check --dry-run
           python manage.py test apps.mcp.tests_incident_chat apps.mcp.tests_source_evidence apps.mcp.tests_incident_context apps.mcp.tests_diagnostic_reporting apps.mcp.tests_trace_presentation apps.dashboard apps.incidents.test_api apps.incidents.test_signals apps.incidents.test_ml_signal_review apps.incidents.test_signal_correlation apps.incidents.test_prioritization apps.incidents.test_blast_radius apps.knowledge.tests apps.knowledge.test_evaluation apps.knowledge.test_lexical_index apps.knowledge.test_reranker apps.knowledge.test_query_expansion apps.knowledge.test_contextual apps.knowledge.test_index_queue apps.knowledge.test_pdf_jobs apps.knowledge.test_vector_prune apps.collector.test_celery_cycle --noinput
 
   celery-redis:
@@ -124,7 +124,7 @@ jobs:
           DB_NAME: opshub_ci
           DB_USER: opshub
           DB_PASSWORD: ci-only-password
-        run: python manage.py test apps.collector.test_postgres_lock apps.knowledge.test_index_queue apps.knowledge.test_pdf_jobs apps.dashboard.test_workflow apps.dashboard.test_workflow_postgres apps.dashboard.test_structured_actions apps.dashboard.test_workflow_policy apps.dashboard.test_isolated_checks apps.dashboard.test_recovery apps.dashboard.test_feedback apps.dashboard.test_incident_memory apps.dashboard.test_graph_retrieval apps.dashboard.test_ml_diagnostic_context apps.dashboard.test_blast_radius_context apps.incidents.test_signals apps.incidents.test_ml_signal_review apps.incidents.test_signal_correlation apps.incidents.test_prioritization apps.incidents.test_blast_radius --noinput
+        run: python manage.py test apps.collector.test_postgres_lock apps.knowledge.test_index_queue apps.knowledge.test_pdf_jobs apps.dashboard.test_workflow apps.dashboard.test_workflow_postgres apps.dashboard.test_structured_actions apps.dashboard.test_workflow_policy apps.dashboard.test_isolated_checks apps.dashboard.test_recovery apps.dashboard.test_feedback apps.dashboard.test_incident_memory apps.dashboard.test_graph_retrieval apps.dashboard.test_ml_diagnostic_context apps.dashboard.test_blast_radius_context apps.dashboard.test_intelligence_views apps.incidents.test_signals apps.incidents.test_ml_signal_review apps.incidents.test_signal_correlation apps.incidents.test_prioritization apps.incidents.test_blast_radius --noinput
 
 
   compose-config:
