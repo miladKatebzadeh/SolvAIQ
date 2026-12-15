@@ -129,11 +129,12 @@ class DispatchTests(LiveFixture,TestCase):
             self.assertEqual(envelope['expected_observation']['started_at'],'2026-01-01T00:00:00.123456789Z')
         self.plan.refresh_from_db()
         self.incident.refresh_from_db()
-        self.assertEqual(self.plan.state,'manual')
+        self.assertEqual(self.plan.state,'verify')
         self.assertEqual(self.incident.status,'open')
         self.assertEqual(AuditEvent.objects.filter(resource_type='remediation_dispatch').count(),3)
-        self.assertIn('report',dict(actions_for(self.plan,self.owner)))
-        self.assertFalse(hasattr(self.plan,'recovery'))
+        self.assertNotIn('report',dict(actions_for(self.plan,self.owner)))
+        self.assertEqual(self.plan.recovery.status,'pending')
+        self.assertEqual(self.plan.recovery.report.actor,'system')
         with self.settings(OPSHUB_RECOVERY_VERIFICATION_ENABLED=False):
             self.assertNotIn('report',dict(actions_for(self.plan,self.owner)))
 

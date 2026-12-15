@@ -29,6 +29,7 @@
 {% if plan.recovery %}
 <section class="panel">
   <h2>Automatic recovery assessment</h2>
+  {% if plan.dispatch.claimed_at %}<p>Live restart: exact container identity, a new lifetime, explicit healthy status, stable fresh telemetry and incident resolution are required. A separate reviewer must still verify the outcome.</p>{% endif %}
   <p>Last assessment: <strong>{{ plan.recovery.status }}</strong> · {{ plan.recovery.checked_at|date:"Y-m-d H:i:s T" }}</p>
   <p>{{ plan.recovery.reason }}</p>
   <p>Deadline: {{ plan.recovery.deadline|date:"Y-m-d H:i:s T" }}</p>
