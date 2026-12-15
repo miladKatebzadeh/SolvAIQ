@@ -329,3 +329,14 @@ OPSHUB_REMEDIATION_PREFLIGHT_TOKEN = os.getenv('OPSHUB_REMEDIATION_PREFLIGHT_TOK
 OPSHUB_REMEDIATION_PREFLIGHT_CA_FILE = os.getenv('OPSHUB_REMEDIATION_PREFLIGHT_CA_FILE', '')
 if OPSHUB_REMEDIATION_PREFLIGHT_ENABLED and not OPSHUB_REMEDIATION_REHEARSAL_ENABLED:
     raise RuntimeError('Live preflight requires local controlled rehearsal.')
+
+
+# Live requests are disabled by default and require an independently deployed
+# restrictive gateway. No general Docker mutation transport is available here.
+OPSHUB_REMEDIATION_EXECUTION_ENABLED = os.getenv('OPSHUB_REMEDIATION_EXECUTION_ENABLED', '0') == '1'
+OPSHUB_REMEDIATION_GATEWAY_URL = os.getenv('OPSHUB_REMEDIATION_GATEWAY_URL', '')
+OPSHUB_REMEDIATION_GATEWAY_TOKEN = os.getenv('OPSHUB_REMEDIATION_GATEWAY_TOKEN', '')
+OPSHUB_REMEDIATION_GATEWAY_CA_FILE = os.getenv('OPSHUB_REMEDIATION_GATEWAY_CA_FILE', '')
+if OPSHUB_REMEDIATION_EXECUTION_ENABLED and (not OPSHUB_REMEDIATION_PREFLIGHT_ENABLED
+        or not OPSHUB_RECOVERY_VERIFICATION_ENABLED):
+    raise RuntimeError('Live dispatch requires preflight and controlled recovery verification.')

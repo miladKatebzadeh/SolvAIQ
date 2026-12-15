@@ -32,6 +32,7 @@ def payload():
         'Config':{'Labels':{'com.opshub.environment':'staging','com.opshub.remediation':'enabled'},
                   'Env':['PRIVATE=secret']},
         'State':{'Status':'running','Running':True,'Paused':False,'Restarting':False,
+                 'StartedAt':'2026-01-01T00:00:00.123456789Z',
                  'Health':{'Status':'unhealthy','Log':['PRIVATE']}}}
 
 
