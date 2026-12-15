@@ -122,36 +122,44 @@ def summary(rows, mode):
         'source_counts': dict(sorted(sources.items()))}
 
 
-def evaluate(cases, retrieve, *, k=5, repeats=1, use_vector=False, indexed=False):
+def evaluate(cases, retrieve, *, k=5, repeats=1, use_vector=False, indexed=False, rerank=False):
     if type(k) is not int or not 1 <= k <= MAX_K or type(repeats) is not int or not 1 <= repeats <= 5:
         raise EvaluationError('k must be 1–25 and repeats 1–5.')
     if type(use_vector) is not bool:
         raise EvaluationError('Invalid vector mode.')
     if type(indexed) is not bool:
         raise EvaluationError('Invalid indexed mode.')
+    if type(rerank) is not bool:
+        raise EvaluationError('Invalid rerank mode.')
+    modes = (*MODES, 'cross_encoder') if rerank else MODES
     rows = []
     for case_no, case in enumerate(cases):
         row = {'id': case['id'], 'incident_family': case['incident_family'],
             'relevant_documents': len(case['relevance'])}
-        runs = {mode: [] for mode in MODES}
+        runs = {mode: [] for mode in modes}
         for repeat in range(repeats):
             # Alternate order across cases and repeats to reduce warm-cache bias.
-            order = MODES if (case_no+repeat) % 2 == 0 else MODES[::-1]
+            offset = (case_no+repeat) % len(modes)
+            order = modes[offset:] + modes[:offset]
             for mode in order:
                 start = perf_counter()
                 try:
                     result = retrieve(case['query'], incident_family=case['incident_family'],
-                        limit=2*k, advanced=mode == 'bm25', use_vector=use_vector,
-                        lexical_index=indexed and mode == 'bm25')
+                        limit=2*k, advanced=mode != 'legacy', use_vector=use_vector,
+                        lexical_index=indexed and mode != 'legacy', rerank_enabled=mode == 'cross_encoder')
                     elapsed = (perf_counter()-start)*1000
                     if not isinstance(result, dict) or result.get('source') not in SOURCES:
                         raise EvaluationError('Invalid retrieval result.')
                     ranking = document_ranking(result.get('results'), k)
+                    if mode == 'cross_encoder':
+                        status = result.get('reranking', {}).get('status')
+                        if status != ('applied' if ranking else 'no_candidates'):
+                            raise EvaluationError('Reranking unavailable; no fallback scores accepted.')
                     runs[mode].append((ranking, round(elapsed, 3), result['source']))
                 except Exception:
                     # No exception body or query text in evaluation output.
                     runs[mode].append(None)
-        for mode in MODES:
+        for mode in modes:
             samples = [r for r in runs[mode] if r is not None]
             record = {'status': 'ok' if len(samples) == repeats else 'error',
                 'successful_repeats': len(samples), 'latency_ms': [r[1] for r in samples],
@@ -162,7 +170,7 @@ def evaluate(cases, retrieve, *, k=5, repeats=1, use_vector=False, indexed=False
                     unstable=any(r[0] != ranking for r in samples[1:]))
             row[mode] = record
         rows.append(row)
-    summaries = {mode: summary(rows, mode) for mode in MODES}
+    summaries = {mode: summary(rows, mode) for mode in modes}
     paired = [r for r in rows if all(r[m]['status']=='ok' for m in MODES)]
     positives = [r for r in paired if r['relevant_documents']]
     negatives = [r for r in paired if not r['relevant_documents']]
@@ -170,8 +178,20 @@ def evaluate(cases, retrieve, *, k=5, repeats=1, use_vector=False, indexed=False
         for r in positives), 6) if positives else None for metric in METRICS}
     delta['negative_abstention_rate'] = round(fmean(int(r['bm25']['metrics']['abstained'])-
         int(r['legacy']['metrics']['abstained']) for r in negatives), 6) if negatives else None
-    return {'version': VERSION, 'k': k, 'chunk_fetch_limit': 2*k, 'repeats': repeats,
+    report = {'version': VERSION, 'k': k, 'chunk_fetch_limit': 2*k, 'repeats': repeats,
         'vector_requested': use_vector, 'indexed_bm25_requested': indexed, 'case_count': len(rows),
         'paired_cases': len(paired), 'paired_positive_cases': len(positives),
         'paired_negative_cases': len(negatives), 'summary': summaries,
         'bm25_minus_legacy': delta, 'cases': rows}
+    if rerank:
+        pairs = [r for r in rows if r['bm25']['status'] == r['cross_encoder']['status'] == 'ok']
+        positive_pairs = [r for r in pairs if r['relevant_documents']]
+        negative_pairs = [r for r in pairs if not r['relevant_documents']]
+        report['cross_encoder_paired_cases'] = len(pairs)
+        report['cross_encoder_minus_bm25'] = {metric: round(fmean(
+            r['cross_encoder']['metrics'][metric]-r['bm25']['metrics'][metric] for r in positive_pairs), 6)
+            if positive_pairs else None for metric in METRICS}
+        report['cross_encoder_minus_bm25']['negative_abstention_rate'] = round(fmean(
+            int(r['cross_encoder']['metrics']['abstained'])-int(r['bm25']['metrics']['abstained'])
+            for r in negative_pairs), 6) if negative_pairs else None
+    return report
