@@ -64,9 +64,10 @@ class MLDiagnosticContextTests(TestCase):
         IncidentEvent.objects.filter(pk=event.pk).update(created_at=at)
         return event
 
-    def job(self,incident=None):
+    def job(self,incident=None,*,status='complete'):
         return DiagnosticJob.objects.create(owner=self.owner,incident=incident or self.incident,
-            question='Investigate memory',status='running')
+            question='Investigate memory',status=status,
+            finished_at=timezone.now() if status=='complete' else None)
 
     def test_current_values_policy_and_historical_groups(self):
         job=self.job()
@@ -135,7 +136,7 @@ class MLDiagnosticContextTests(TestCase):
             self.assertEqual(retrieve(self.job(),self.owner,self.now)['status'],'budget_exceeded')
 
     def test_diagnostic_job_persists_server_packet_and_ui(self):
-        job=self.job()
+        job=self.job(status='running')
         with patch('apps.dashboard.diagnostic_jobs.diagnose',return_value={
                 'engine_status':'ok','reply':'{}','user_report':{'summary':'Result','ml_context':{'fake':True}}}) as diagnose:
             report=diagnose_job(job.pk)
@@ -152,7 +153,7 @@ class MLDiagnosticContextTests(TestCase):
         self.assertContains(page,'not confidence or queue rank')
 
     def test_scope_rechecked_before_model_call(self):
-        job=self.job()
+        job=self.job(status='running')
         def changed(*args):
             Incident.objects.filter(pk=self.incident.pk).update(occurrence_count=2)
             return {'status':'available'}
