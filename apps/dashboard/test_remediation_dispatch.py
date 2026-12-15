@@ -15,7 +15,7 @@ from django.utils import timezone
 
 from apps.audit.models import AuditEvent
 from apps.incidents.models import Incident
-from .models import RemediationDispatch, RemediationPlan, RemediationPreflight
+from .models import RemediationDispatch, RemediationPlan, RemediationPreflight, RemediationStopControl
 from . import remediation_dispatch as live, remediation_gateway as gateway
 from . import remediation_preflight as preflight, remediation_provider as provider
 from .test_remediation_preflight import PreflightFixture, CONFIG, payload
@@ -72,6 +72,7 @@ class GatewayTests(SimpleTestCase):
 class LiveFixture(PreflightFixture):
     def setUp(self):
         super().setUp()
+        RemediationStopControl.objects.update_or_create(pk=1, defaults={'stopped': False, 'resume_requested_by': None})
         self.owner.user_permissions.add(Permission.objects.get(codename='run_remediationdispatch'))
         self.reviewer.user_permissions.add(Permission.objects.get(codename='review_remediationdispatch'))
 

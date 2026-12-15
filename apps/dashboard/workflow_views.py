@@ -10,7 +10,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from django.conf import settings
 from .feedback import guidance
-from . import remediation_rehearsal, remediation_preflight, remediation_dispatch, recovery_escalation
+from . import remediation_rehearsal, remediation_preflight, remediation_dispatch, recovery_escalation, remediation_stop
 from .models import DiagnosticJob
 from .views import operator_view
 from .workflow import (WorkflowConflict, actions_for, current_policy, effective_state, eligible, enabled,
@@ -98,7 +98,8 @@ def plans(request):
         raise PermissionDenied
     page = Paginator(visible(request.user).select_related('incident', 'owner'), 25).get_page(request.GET.get('page'))
     return render(request, 'dashboard/plans.html', {'page': page,
-        'rows': [(plan, effective_state(plan)) for plan in page]})
+        'rows': [(plan, effective_state(plan)) for plan in page],
+        'stop_control': remediation_stop.panel(request.user)})
 
 
 @operator_view
@@ -243,3 +244,29 @@ def plan_escalation(request, pk):
         return render(request, 'dashboard/plan_error.html', {'pk': pk, 'error': str(exc)}, status=409)
     messages.info(request, 'Failure handoff acknowledged. No rollback, restart, recovery claim or fence release.')
     return redirect('dashboard:plan_detail', pk=pk)
+
+
+@operator_view
+@require_POST
+def emergency_stop(request):
+    # Stopping does not require live dispatch or workflow enablement.
+    action = request.POST.get('action')
+    if request.POST.get('confirm') != action:
+        return render(request, 'dashboard/stop_error.html',
+            {'error': 'Explicit interlock confirmation is required.'}, status=400)
+    try:
+        remediation_stop.change(request.user, action, request.POST.get('epoch', ''), request.POST.get('note', ''))
+    except WorkflowConflict as exc:
+        return render(request, 'dashboard/stop_error.html', {'error': str(exc)}, status=409)
+    messages.info(request, 'Secure dispatch interlock updated. Gateway local enable file must be controlled separately.')
+    return redirect('dashboard:stop_status')
+
+
+@operator_view
+@require_safe
+def stop_status(request):
+    from .workflow import staff
+    if not staff(request.user) or not (request.user.has_perm('dashboard.stop_remediation')
+            or request.user.has_perm('dashboard.resume_remediation')):
+        raise PermissionDenied
+    return render(request, 'dashboard/stop_status.html', {'stop_control': remediation_stop.panel(request.user)})
