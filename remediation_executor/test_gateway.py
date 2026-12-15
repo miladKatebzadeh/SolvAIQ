@@ -1,6 +1,7 @@
 import copy
 import io
 import json
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -234,3 +235,51 @@ class GatewayTests(unittest.TestCase):
         self.assertIsNone(matching_epoch(local, lambda: epoch))
         self.assertEqual(matching_epoch(lambda: epoch, lambda: epoch), epoch)
         self.assertIsNone(matching_epoch(lambda: epoch, Mock(side_effect=OSError)))
+
+    def test_replaced_ledger_is_rejected_before_provider_io(self):
+        self.assertEqual(self.call()[0], 202)
+        self.path.rename(self.path.with_suffix(".old"))
+        Ledger.initialize(self.path)
+        self.assertEqual(self.call()[0], 503)
+        self.assertEqual(self.state(), [])
+        self.provider.restart.assert_called_once()
+
+    def test_replacement_during_inspection_blocks_restart(self):
+        def inspect(_):
+            self.path.rename(self.path.with_suffix(".old"))
+            Ledger.initialize(self.path)
+            return copy.deepcopy(INSPECT)
+
+        self.provider.inspect.side_effect = inspect
+        self.assertEqual(self.call()[0], 503)
+        self.provider.restart.assert_not_called()
+        with sqlite3.connect(self.path.with_suffix(".old")) as db:
+            self.assertEqual(db.execute("SELECT status FROM attempts").fetchall(), [("claimed",)])
+
+    def test_unsafe_permissions_and_missing_fences_fail_closed(self):
+        os.chmod(self.path, 0o644)
+        self.assertEqual(self.call()[0], 503)
+        with self.assertRaises(ValueError):
+            Ledger(self.path)
+        os.chmod(self.path, 0o600)
+        with sqlite3.connect(self.path) as db:
+            db.execute("DROP TABLE attempts")
+            db.execute("""CREATE TABLE attempts (
+                request_id TEXT, resource TEXT, container_id TEXT,
+                envelope_digest TEXT, claimed_at TEXT, status TEXT, finished_at TEXT)""")
+        with self.assertRaises(RuntimeError):
+            Ledger(self.path)
+        self.assertEqual(self.call()[0], 503)
+        self.provider.inspect.assert_not_called()
+
+    def test_ledger_symlink_and_hardlink_are_rejected(self):
+        symlink = self.path.with_suffix(".link")
+        symlink.symlink_to(self.path)
+        with self.assertRaises(ValueError):
+            Ledger(symlink)
+        symlink.unlink()
+        os.link(self.path, symlink)
+        with self.assertRaises(ValueError):
+            Ledger(self.path)
+        self.assertEqual(self.call()[0], 503)
+        self.provider.restart.assert_not_called()
