@@ -2,8 +2,7 @@ import logging
 import os
 import re
 import time
-import urllib.error
-import urllib.request
+from .vector_http import VectorClient
 
 from apps.knowledge.ingestion import chunk_markdown, content_fingerprint, parse_front_matter
 
@@ -17,19 +16,6 @@ _down_until = 0.0
 def collection_name():
     workspace = os.getenv('OPSHUB_WORKSPACE_ID')
     return f'opshub_{workspace}' if workspace else 'devops_knowledge_base'
-
-
-def _heartbeat(host, port):
-    for path in ('/api/v2/heartbeat', '/api/v1/heartbeat'):
-        try:
-            with urllib.request.urlopen(f'http://{host}:{port}{path}', timeout=2) as response:
-                return response.status < 500
-        except urllib.error.HTTPError as exc:
-            if exc.code < 500:
-                return True
-        except Exception:
-            continue
-    return False
 
 
 def get_chroma_collection():
@@ -49,22 +35,9 @@ def get_chroma_collection():
         return _collection
     if time.time() < _down_until and _signature == signature:
         return None
-    if not _heartbeat(host, port):
-        logger.info('Chroma is not reachable at %s:%s; runbook search will use Postgres.', host, port)
-        _collection = None
-        _signature = signature
-        _down_until = time.time() + 30
-        return None
     try:
-        import chromadb
-        from chromadb.utils import embedding_functions
-        embedding = embedding_functions.DefaultEmbeddingFunction()
-        if embedding_name and embedding_name not in ('default', 'all-MiniLM-L6-v2'):
-            sentence_transformer = getattr(embedding_functions, 'SentenceTransformerEmbeddingFunction', None)
-            if sentence_transformer is not None:
-                embedding = sentence_transformer(model_name=embedding_name)
-        client = chromadb.HttpClient(host=host, port=port)
-        _collection = client.get_or_create_collection(name=collection_name(), embedding_function=embedding)
+        client = VectorClient(host, port, embedding_name)
+        _collection = client.get_or_create_collection(collection_name())
         _signature = signature
         _down_until = 0
         return _collection
@@ -199,12 +172,13 @@ def rebuild_knowledge_index():
         from apps.mcp.models import get_setting
         host = get_setting('chroma_host', host) or host
         port = int(get_setting('chroma_port', str(port)) or port)
-        import chromadb
-        client = chromadb.HttpClient(host=host, port=port)
+        client = VectorClient(host, port, get_setting('embedding_engine', 'default') or 'default')
+        client.prepare_embeddings()
         try:
             client.delete_collection(collection_name())
         except Exception:
-            logger.info('Chroma collection was not deleted before rebuild')
+            logger.exception('Chroma collection deletion failed; aborting rebuild')
+            return {'reindexed': False, 'count': 0}
         reset_chroma_cache()
         collection = get_chroma_collection()
         if collection is None:
