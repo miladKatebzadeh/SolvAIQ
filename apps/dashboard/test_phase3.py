@@ -132,5 +132,8 @@ class MigrationPhaseThreeTests(TestCase):
         self.assertEqual(tool.code, 'original')
         draft = MCPTool.objects.create(name='draft-tool', status='draft', code='print("draft")')
         with patch('apps.mcp.views.MCPSandboxExecutor.execute_tool_safe') as execute:
-            self.assertEqual(self.client.post(f'/api/mcp/tools/{draft.pk}/run/', {'target': 'worker'}).status_code, 400)
+            self.assertEqual(self.client.post(f'/api/mcp/tools/{draft.pk}/run/', {'target': 'worker'}).status_code, 403)
+            with patch.dict(os.environ, OPSHUB_API_KEY='a'*40, OPSHUB_ADMIN_KEY='b'*40):
+                self.assertEqual(self.client.post(f'/api/mcp/tools/{draft.pk}/run/', {'target': 'worker'},
+                    HTTP_X_API_KEY='a'*40, HTTP_X_OPSHUB_ADMIN_KEY='b'*40).status_code, 400)
             execute.assert_not_called()

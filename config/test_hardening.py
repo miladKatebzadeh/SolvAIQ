@@ -11,17 +11,17 @@ from config.permissions import OptionalAPIKey
 
 
 class HardeningTests(SimpleTestCase):
-    def test_api_key_missing_denied_only_in_hardened_mode(self):
+    def test_api_key_missing_denied_in_both_modes(self):
         request = SimpleNamespace(headers={})
         with patch.dict(os.environ, OPSHUB_API_KEY=''):
             with override_settings(OPSHUB_HARDENED_RUNTIME=True):
                 self.assertFalse(OptionalAPIKey().has_permission(request, None))
             with override_settings(OPSHUB_HARDENED_RUNTIME=False):
-                self.assertTrue(OptionalAPIKey().has_permission(request, None))
-        with patch.dict(os.environ, OPSHUB_API_KEY='test-key'):
+                self.assertFalse(OptionalAPIKey().has_permission(request, None))
+        with patch.dict(os.environ, OPSHUB_API_KEY='test-key' * 5):
             request.headers = {'X-API-Key': 'wrong'}
             self.assertFalse(OptionalAPIKey().has_permission(request, None))
-            request.headers = {'X-API-Key': 'test-key'}
+            request.headers = {'X-API-Key': 'test-key' * 5}
             self.assertTrue(OptionalAPIKey().has_permission(request, None))
 
     @override_settings(OPSHUB_HARDENED_RUNTIME=True)

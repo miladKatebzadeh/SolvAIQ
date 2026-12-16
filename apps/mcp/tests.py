@@ -15,6 +15,17 @@ from apps.mcp.runtime import MCPSandboxExecutor
 
 class MCPToolApiTests(APITestCase):
     def setUp(self):
+        from cryptography.fernet import Fernet
+        env = patch.dict(os.environ, OPSHUB_API_KEY='a'*40, OPSHUB_ADMIN_KEY='b'*40,
+            OPSHUB_CREDENTIAL_KEY=Fernet.generate_key().decode(),
+            OPSHUB_UI_ALLOWED_ENDPOINTS=json.dumps({
+                'jenkins_url': ['http://127.0.0.1:8080'],
+                'ollama_host': ['http://localhost:11434'],
+                'langfuse_base_url': ['http://10.0.0.8:3030'],
+                'prometheus_url': ['http://127.0.0.1:9090', 'http://10.0.0.8:9090']}))
+        env.start()
+        self.addCleanup(env.stop)
+        self.client.credentials(HTTP_X_API_KEY='a'*40, HTTP_X_OPSHUB_ADMIN_KEY='b'*40)
         self.langfuse = patch('apps.mcp.diagnostics.get_langfuse', return_value=None)
         self.laya = patch('apps.mcp.diagnostics.get_laya', return_value=None)
         self.chroma = patch('apps.knowledge.retrieval.get_chroma_collection', return_value=None)
@@ -75,7 +86,7 @@ class MCPToolApiTests(APITestCase):
             'ollama_host': 'http://localhost:11434',
             'jenkins_token': 'secret-token',
             'scrape_interval': '30',
-            'auto_remediate': 'yes',
+            'auto_remediate': '0',
         }, format='json')
         self.assertEqual(saved.status_code, 200, saved.data)
         current = self.client.get('/api/mcp/settings/')
@@ -84,10 +95,10 @@ class MCPToolApiTests(APITestCase):
         self.assertEqual(current.data['jenkins_token'], '')
         self.assertTrue(current.data['jenkins_token_set'])
         self.assertEqual(current.data['scrape_interval'], '30')
-        self.assertEqual(current.data['auto_remediate'], '1')
+        self.assertEqual(current.data['auto_remediate'], '0')
         stored = SystemSetting.objects.get(key='jenkins_token').value
         self.assertNotEqual(stored, 'secret-token')
-        self.assertTrue(stored.startswith('enc:v1:'))
+        self.assertTrue(stored.startswith('enc:v2:'))
         self.assertEqual(get_setting('jenkins_token'), 'secret-token')
         self.client.post('/api/mcp/settings/', {'jenkins_token': ''}, format='json')
         self.assertEqual(get_setting('jenkins_token'), 'secret-token')
@@ -111,7 +122,7 @@ class MCPToolApiTests(APITestCase):
         self.assertEqual(current.data['langfuse_secret_key'], '')
         self.assertTrue(current.data['langfuse_secret_set'])
         stored = SystemSetting.objects.get(key='langfuse_secret_key').value
-        self.assertTrue(stored.startswith('enc:v1:'))
+        self.assertTrue(stored.startswith('enc:v2:'))
         self.assertEqual(get_setting('langfuse_secret_key'), 'sk-lf-test-secret')
         self.client.post('/api/mcp/settings/', {'langfuse_secret_key': ''}, format='json')
         self.assertEqual(get_setting('langfuse_secret_key'), 'sk-lf-test-secret')
@@ -127,6 +138,7 @@ class MCPToolApiTests(APITestCase):
         self.assertEqual(client.secret_key, 'sk-lf-test-secret')
 
     def test_langfuse_probe_checks_access_and_can_send_a_trace(self):
+        from apps.mcp.settings_service import probe_settings
         class Response:
             def __init__(self, status_code, payload):
                 self.status_code = status_code
@@ -142,24 +154,24 @@ class MCPToolApiTests(APITestCase):
 
         denied = Response(401, {})
         with patch('apps.mcp.views.requests.get', return_value=denied):
-            rejected = self.client.post('/api/mcp/settings/test/', {
+            rejected = probe_settings({
                 'service': 'langfuse',
                 'langfuse_base_url': 'http://10.0.0.8:3030',
                 'langfuse_public_key': 'pk-lf-test-public',
                 'langfuse_secret_key': 'sk-lf-test-secret',
-            }, format='json')
+            })
         self.assertEqual(rejected.data['status'], 'invalid')
         self.assertIn('rejected', rejected.data['message'])
         self.assertFalse(SystemSetting.objects.filter(key='langfuse_base_url').exists())
 
         accepted = Response(200, [{'id': 'p', 'name': 'revive'}])
         with patch('apps.mcp.views.requests.get', return_value=accepted) as get:
-            ok = self.client.post('/api/mcp/settings/test/', {
+            ok = probe_settings({
                 'service': 'langfuse',
                 'langfuse_base_url': 'http://10.0.0.8:3030',
                 'langfuse_public_key': 'pk-lf-test-public',
                 'langfuse_secret_key': 'sk-lf-test-secret',
-            }, format='json')
+            })
         self.assertEqual(ok.data['status'], 'connected')
         self.assertEqual(ok.data['message'], 'revive')
         self.assertEqual(get.call_args.args[0], 'http://10.0.0.8:3030/api/public/projects')
@@ -167,12 +179,12 @@ class MCPToolApiTests(APITestCase):
 
         sent = Response(207, {'successes': [{'id': '1'}], 'errors': []})
         with patch('apps.mcp.views.requests.post', return_value=sent) as post:
-            traced = self.client.post('/api/mcp/settings/test/', {
+            traced = probe_settings({
                 'service': 'langfuse_trace',
                 'langfuse_base_url': 'http://10.0.0.8:3030',
                 'langfuse_public_key': 'pk-lf-test-public',
                 'langfuse_secret_key': 'sk-lf-test-secret',
-            }, format='json')
+            })
         self.assertEqual(traced.data['status'], 'connected', traced.data)
         self.assertTrue(traced.data['trace_id'])
         body = post.call_args.kwargs['json']['batch'][0]
@@ -203,34 +215,24 @@ class MCPToolApiTests(APITestCase):
         self.assertEqual(self.client.get('/api/mcp/settings/').data['prometheus_url'], 'http://127.0.0.1:9090')
         self.assertIn('next collector cycle', saved.data['notes'][0])
 
-    def test_embedding_change_requires_confirmation(self):
-        with patch('apps.knowledge.chroma.rebuild_knowledge_index', return_value={'reindexed': True, 'count': 0}) as rebuild:
-            denied = self.client.post('/api/mcp/settings/', {'embedding_engine': 'bge-small-en'}, format='json')
-            self.assertEqual(denied.status_code, 409)
+    def test_api_cannot_trigger_reindex(self):
+        with patch('apps.knowledge.chroma.rebuild_knowledge_index') as rebuild:
+            for confirmed in (False, True):
+                result = self.client.post('/api/mcp/settings/', {
+                    'embedding_engine': 'bge-small-en', 'confirm_reindex': confirmed}, format='json')
+                self.assertEqual(result.status_code, 400)
             rebuild.assert_not_called()
-            saved = self.client.post('/api/mcp/settings/', {
-                'embedding_engine': 'bge-small-en',
-                'confirm_reindex': True,
-            }, format='json')
-        self.assertEqual(saved.status_code, 200, saved.data)
-        self.assertTrue(saved.data['reindex']['reindexed'])
 
-    def test_probe_does_not_save_and_blocks_metadata(self):
+    def test_probe_does_not_save_and_blocks_overrides(self):
         with patch('apps.mcp.views.requests.get', side_effect=ConnectionError('down')):
-            offline = self.client.post('/api/mcp/settings/test/', {
-                'service': 'prometheus',
-                'prometheus_url': 'http://10.0.0.8:9090',
-            }, format='json')
-        self.assertEqual(offline.status_code, 200)
+            offline = self.client.post('/api/mcp/settings/test/', {'service': 'prometheus'}, format='json')
         self.assertEqual(offline.data['status'], 'offline')
         self.assertFalse(SystemSetting.objects.filter(key='prometheus_url').exists())
         with patch('apps.mcp.views.requests.get') as get:
             blocked = self.client.post('/api/mcp/settings/test/', {
-                'service': 'ollama',
-                'ollama_host': 'http://169.254.169.254',
-            }, format='json')
+                'service': 'ollama', 'ollama_host': 'http://invalid.test'}, format='json')
         get.assert_not_called()
-        self.assertEqual(blocked.data['status'], 'invalid')
+        self.assertEqual(blocked.status_code, 400)
 
     def test_settings_reject_non_http_targets(self):
         rejected = self.client.post('/api/mcp/settings/', {'prometheus_url': 'file:///etc/passwd'}, format='json')

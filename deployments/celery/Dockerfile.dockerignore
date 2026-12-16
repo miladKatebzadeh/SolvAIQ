@@ -14,3 +14,9 @@ venv
 staticfiles
 celerybeat-schedule*
 .venv-mcp/
+
+*.pem
+*.key
+**/*.pem
+**/*.key
+**/*.sqlite3*

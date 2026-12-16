@@ -6,18 +6,16 @@ import os
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-try:
-    from dotenv import load_dotenv
-except ImportError:
-    load_dotenv = None
-
-if load_dotenv is not None:
-    load_dotenv(BASE_DIR / '.env')
-    load_dotenv(BASE_DIR.parent / '.env')
-
-SECRET_KEY = os.getenv('DJANGO_SECRET_KEY', 'dev-only-change-me')
-TESTING = 'test' in sys.argv
-DEBUG = os.getenv('DJANGO_DEBUG', '1' if TESTING else '0') == '1'
+TESTING = sys.argv[1:2] == ['test']
+SECRET_KEY = os.getenv('DJANGO_SECRET_KEY', '').strip()
+if TESTING or sys.argv[1:2] == ['collectstatic']:
+    from secrets import token_urlsafe
+    SECRET_KEY = SECRET_KEY or token_urlsafe(48)
+if len(SECRET_KEY) < 32 or SECRET_KEY.startswith('REPLACE_'):
+    raise RuntimeError('Configure a private DJANGO_SECRET_KEY of at least 32 characters.')
+DEBUG = os.getenv('DJANGO_DEBUG', '0') == '1'
+if DEBUG and os.getenv('OPSHUB_DEVELOPMENT') != '1':
+    raise RuntimeError('Debug requires explicit OPSHUB_DEVELOPMENT=1.')
 OPSHUB_HARDENED_RUNTIME = os.getenv('OPSHUB_HARDENED_RUNTIME', '0') == '1'
 ALLOWED_HOSTS = [host.strip() for host in os.getenv('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',') if host.strip()]
 
@@ -95,6 +93,8 @@ if OPSHUB_DJANGO_UI_ENABLED and not DEBUG:
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
 if OPSHUB_HARDENED_RUNTIME:
+    if DEBUG:
+        raise RuntimeError('Debug is forbidden in hardened deployments.')
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
     SESSION_COOKIE_HTTPONLY = True
@@ -111,6 +111,9 @@ CORS_ALLOW_ALL_ORIGINS = False
 CORS_ALLOW_HEADERS = (*default_headers, "x-api-key")
 CORS_ALLOWED_ORIGINS = [origin.strip() for origin in os.getenv('CORS_ALLOWED_ORIGINS', 'http://localhost:3000').split(',') if origin.strip()]
 REST_FRAMEWORK = {
+    'DEFAULT_THROTTLE_CLASSES': ['rest_framework.throttling.UserRateThrottle'],
+    'DEFAULT_THROTTLE_RATES': {'user': '300/min'},
+    'NUM_PROXIES': 0,
     'DEFAULT_PERMISSION_CLASSES': ['config.permissions.OptionalAPIKey'],
     'DEFAULT_AUTHENTICATION_CLASSES': ['rest_framework.authentication.SessionAuthentication'],
 }

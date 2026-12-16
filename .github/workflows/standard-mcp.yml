@@ -4,6 +4,9 @@ on:
   push:
     branches: [master]
 
+env:
+  DJANGO_SECRET_KEY: ci-only-placeholder-for-disposable-django-checks
+
 permissions:
   contents: read
 

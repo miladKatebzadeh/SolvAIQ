@@ -2,6 +2,7 @@ import json
 
 from django.db.utils import OperationalError, ProgrammingError
 from django.http import JsonResponse
+from rest_framework.decorators import api_view
 
 from apps.collector.models import DockerMetric, JenkinsBuild, PrometheusAlert, SourceHeartbeat
 from apps.incidents.services import telemetry_cutoff
@@ -95,6 +96,7 @@ def _remember_watched(selected):
     set_setting('watched_metrics', json.dumps(merged[:50]))
 
 
+@api_view(['GET'])
 def infrastructure_telemetry(request):
     try:
         return JsonResponse(_telemetry_payload(request))

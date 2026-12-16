@@ -3,6 +3,8 @@ import http.client
 import ipaddress
 import json
 import re
+import os
+import ssl
 from urllib.parse import quote
 from uuid import UUID
 
@@ -26,9 +28,22 @@ class VectorClient:
 
     def _request(self, method, path, payload=None, *, missing_ok=False):
         body = None if payload is None else json.dumps(payload, allow_nan=False).encode()
-        connection = http.client.HTTPConnection(self.host, self.port, timeout=10)
+        headers = {'Content-Type': 'application/json'}
+        tls = os.getenv('OPSHUB_CHROMA_TLS', '0')
+        token = os.getenv('OPSHUB_CHROMA_TOKEN', '').strip()
+        if tls == '1':
+            context = ssl.create_default_context(cafile=os.getenv('OPSHUB_CHROMA_CA') or None)
+            connection = http.client.HTTPSConnection(self.host, self.port, timeout=10, context=context)
+            if token:
+                if os.getenv('OPSHUB_CHROMA_AUTHORITY') != f'{self.host}:{self.port}':
+                    raise ValueError('Unapproved Chroma credential destination')
+                headers['Authorization'] = 'Bearer ' + token
+        elif tls == '0' and not token and os.getenv('OPSHUB_HARDENED_RUNTIME') != '1':
+            connection = http.client.HTTPConnection(self.host, self.port, timeout=10)
+        else:
+            raise ValueError('Verified Chroma TLS required')
         try:
-            connection.request(method, _ROOT + path, body, {'Content-Type': 'application/json'})
+            connection.request(method, '/api/v2/heartbeat' if path is None else _ROOT + path, body, headers)
             response = connection.getresponse()
             if missing_ok and response.status == 404:
                 return None
@@ -40,6 +55,9 @@ class VectorClient:
             return json.loads(raw) if raw else None
         finally:
             connection.close()
+
+    def heartbeat(self):
+        return self._request('GET', None)
 
     def get_or_create_collection(self, name):
         data = self._request('POST', '', {'name': name, 'get_or_create': True})

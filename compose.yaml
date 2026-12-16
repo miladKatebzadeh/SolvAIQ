@@ -9,12 +9,14 @@ x-app: &app
     args:
       OPSHUB_INSTALL_MCP: ${OPSHUB_INSTALL_MCP:-0}
   env_file: ${OPSHUB_ENV_FILE:-.env.runtime}
-  environment:
+  environment: &app-env
     DB_ENGINE: django.db.backends.postgresql
     DB_HOST: postgres
     DB_PORT: "5432"
     DB_NAME: ${DB_NAME:-opshub}
-    DB_USER: ${DB_USER:-opshub}
+    DB_USER: opshub_runtime
+    OPSHUB_DB_ADMIN_PASSWORD: ""
+    OPSHUB_DB_ADMIN_USER: ""
     DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in runtime env}
     OPSHUB_DJANGO_UI_ENABLED: "1"
     OPSHUB_DIAGNOSTIC_BACKEND: celery
@@ -44,8 +46,8 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_DB: ${DB_NAME:-opshub}
-      POSTGRES_USER: ${DB_USER:-opshub}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in runtime env}
+      POSTGRES_USER: ${OPSHUB_DB_ADMIN_USER:-opshub}
+      POSTGRES_PASSWORD: ${OPSHUB_DB_ADMIN_PASSWORD:?Set separate database admin password}
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -71,7 +73,11 @@ services:
     restart: unless-stopped
   migrate:
     <<: *app
-    command: ["sh", "-c", "python manage.py validate_runtime && python manage.py migrate --noinput"]
+    environment:
+      <<: *app-env
+      OPSHUB_DB_ADMIN_USER: ${OPSHUB_DB_ADMIN_USER:-opshub}
+      OPSHUB_DB_ADMIN_PASSWORD: ${OPSHUB_DB_ADMIN_PASSWORD:?Set separate database admin password}
+    command: ["sh", "-c", "python manage.py validate_runtime && python deployments/celery/provision_runtime.py"]
     restart: "no"
     depends_on:
       postgres:
