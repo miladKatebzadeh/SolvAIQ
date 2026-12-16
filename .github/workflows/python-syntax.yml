@@ -5,12 +5,17 @@ on:
   push:
     branches: [master]
 
+permissions:
+  contents: read
+
 jobs:
   syntax:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Python 3.12
         uses: actions/setup-python@v5
         with:
@@ -25,6 +30,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Python 3.12
         uses: actions/setup-python@v5
         with:
@@ -40,8 +47,8 @@ jobs:
           DB_NAME: /tmp/revive-ci.sqlite3
         run: |
           python manage.py check
-          python manage.py makemigrations dashboard knowledge collector audit incidents --check --dry-run
-          python manage.py test apps.mcp.tests_incident_chat apps.mcp.tests_source_evidence apps.mcp.tests_incident_context apps.mcp.tests_diagnostic_reporting apps.mcp.tests_trace_presentation apps.dashboard apps.incidents.test_api apps.incidents.test_signals apps.incidents.test_ml_signal_review apps.incidents.test_signal_correlation apps.incidents.test_prioritization apps.incidents.test_blast_radius apps.incidents.test_aiops_evaluation apps.knowledge.tests apps.knowledge.test_evaluation apps.knowledge.test_lexical_index apps.knowledge.test_reranker apps.knowledge.test_query_expansion apps.knowledge.test_contextual apps.knowledge.test_index_queue apps.knowledge.test_pdf_jobs apps.knowledge.test_vector_prune apps.collector.test_celery_cycle --noinput
+          python manage.py makemigrations dashboard knowledge collector audit incidents mcp --check --dry-run
+          python manage.py test apps.mcp.tests_incident_chat apps.mcp.tests_source_evidence apps.mcp.tests_incident_context apps.mcp.tests_diagnostic_reporting apps.mcp.tests_trace_presentation apps.dashboard config.test_hardening apps.incidents.test_api apps.incidents.test_signals apps.incidents.test_ml_signal_review apps.incidents.test_signal_correlation apps.incidents.test_prioritization apps.incidents.test_blast_radius apps.incidents.test_aiops_evaluation apps.knowledge.tests apps.knowledge.test_evaluation apps.knowledge.test_lexical_index apps.knowledge.test_reranker apps.knowledge.test_query_expansion apps.knowledge.test_contextual apps.knowledge.test_index_queue apps.knowledge.test_pdf_jobs apps.knowledge.test_vector_prune apps.collector.test_celery_cycle --noinput
 
   celery-redis:
     runs-on: ubuntu-latest
@@ -70,6 +77,8 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -110,6 +119,8 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -133,9 +144,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Validate Compose topology
         run: |
           cp deployments/celery/runtime.env.example .env.runtime
           docker compose --env-file .env.runtime config --quiet
           docker compose --env-file .env.runtime config --services | grep -x pdf
           docker compose --env-file .env.runtime config --services | grep -x flower
+          docker compose -f compose.yaml -f deployments/celery/compose.hardened.yaml --env-file .env.runtime config --format json | python deployments/celery/check_topology.py

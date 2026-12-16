@@ -5,9 +5,9 @@ and provision a protected enable file before any mutation is possible.
 """
 import os
 import uuid
-from pathlib import Path
 
 from .gateway import Gateway, Ledger, decode
+from .filesystem import read_protected, protected_parent
 from .provider import DockerProxy
 from .stop_client import StopClient
 
@@ -25,17 +25,14 @@ def matching_epoch(local, remote):
 
 def create_app():
     token = os.environ["OPSHUB_GATEWAY_SERVER_TOKEN"]
-    targets = decode(Path(os.environ["OPSHUB_GATEWAY_TARGETS_FILE"]).read_bytes())
+    targets = decode(read_protected(os.environ["OPSHUB_GATEWAY_TARGETS_FILE"], 65536))
     ledger = Ledger(os.environ["OPSHUB_GATEWAY_LEDGER"])
     provider = DockerProxy(os.environ["OPSHUB_GATEWAY_PROXY_SOCKET"])
-    flag = Path(os.environ["OPSHUB_GATEWAY_ENABLE_FILE"])
-    if not flag.is_absolute():
-        raise ValueError("absolute enable file required")
+    flag = protected_parent(os.environ["OPSHUB_GATEWAY_ENABLE_FILE"])
 
     def enabled_epoch():
         try:
-            with flag.open("rb") as stream:
-                data = stream.read(46)
+            data = read_protected(flag, 45)
             if len(data) != 45 or not data.startswith(b"enabled:") or not data.endswith(b"\n"):
                 return None
             value = data[8:-1].decode("ascii")

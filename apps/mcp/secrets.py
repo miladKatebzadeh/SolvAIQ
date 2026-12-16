@@ -35,6 +35,9 @@ def encrypt_secret(value: str) -> str:
     cipher = credential_cipher()
     if cipher is not None:
         return FERNET_PREFIX + cipher.encrypt(value.encode()).decode('ascii')
+    from django.conf import settings
+    if settings.OPSHUB_HARDENED_RUNTIME:
+        raise ValueError('Dedicated credential encryption key required')
     if value.startswith(PREFIX):
         return value
     raw = value.encode()

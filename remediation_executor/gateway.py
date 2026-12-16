@@ -2,11 +2,16 @@
 import hashlib
 import hmac
 import json
+import os
 import re
 import sqlite3
 import uuid
+from threading import BoundedSemaphore
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from contextlib import contextmanager, closing
+
+from .filesystem import private_ledger_identity, protected_parent
 
 MAX_BODY = 8192
 HEX = re.compile(r"[a-f0-9]{64}\Z")
@@ -31,8 +36,12 @@ def unique(pairs):
     return result
 
 
+def _reject_constant(value):
+    raise ValueError("non-finite JSON constant")
+
+
 def decode(raw):
-    return json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=unique, parse_constant=_reject_constant)
 
 
 def valid_target(t):
@@ -119,24 +128,45 @@ class Ledger:
     A claimed row after a crash is an unknown outcome and remains fenced.
     """
     def __init__(self, path):
-        if not Path(path).is_absolute() or str(path) == "/":
-            raise ValueError("absolute persistent ledger path required")
-        self.path = str(path)
-        # Do not silently recreate a missing database on a request.
-        if not Path(path).is_file():
-            raise ValueError("initialize ledger explicitly")
+        self.path = str(protected_parent(path))
+        # Pin the actual file, not just its pathname, for this process lifetime.
+        self.identity = private_ledger_identity(self.path)
         with self.connect() as db:
-            db.execute("SELECT request_id FROM attempts LIMIT 1").fetchall()
+            self._schema(db)
+
+    def assert_current(self):
+        try:
+            current = private_ledger_identity(self.path)
+        except (ValueError, OSError):
+            raise RuntimeError("ledger unavailable or unsafe") from None
+        if current != self.identity:
+            raise RuntimeError("ledger replaced; manual reconciliation required")
+
+    @staticmethod
+    def _schema(db):
+        columns = db.execute("PRAGMA table_info(attempts)").fetchall()
+        if [column[1] for column in columns] != [
+                "request_id", "resource", "container_id", "envelope_digest",
+                "claimed_at", "status", "finished_at"]:
+            raise RuntimeError("unexpected ledger schema")
+        unique_columns = set()
+        for index in db.execute("PRAGMA index_list(attempts)"):
+            if index[2] and not index[4]:
+                # Bound the name as data rather than interpolating SQL.
+                fields = db.execute("SELECT name FROM pragma_index_info(?) ORDER BY seqno",
+                                    (index[1],)).fetchall()
+                if len(fields) == 1:
+                    unique_columns.add(fields[0][0])
+        if not {"request_id", "resource", "container_id"}.issubset(unique_columns):
+            raise RuntimeError("ledger uniqueness fences missing")
 
     @staticmethod
     def initialize(path):
-        path = Path(path)
-        if not path.is_absolute():
-            raise ValueError("absolute ledger path required")
-        # Exclusive creation; a reset must never be an accidental retry mechanism.
-        with path.open("xb"):
-            pass
-        with sqlite3.connect(str(path)) as db:
+        path = protected_parent(path)
+        # Never overwrite an existing ledger, including a symlink.
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        os.close(fd)
+        with closing(sqlite3.connect(str(path))) as db, db:
             db.execute("PRAGMA synchronous=FULL")
             db.execute("""CREATE TABLE attempts (
                 request_id TEXT PRIMARY KEY, resource TEXT NOT NULL UNIQUE,
@@ -144,11 +174,17 @@ class Ledger:
                 claimed_at TEXT NOT NULL, status TEXT NOT NULL,
                 finished_at TEXT)""")
 
+    @contextmanager
     def connect(self):
-        # mode=rw: if the persistent file disappears, fail closed.
-        db = sqlite3.connect(Path(self.path).as_uri() + "?mode=rw", uri=True, timeout=2)
-        db.execute("PRAGMA synchronous=FULL")
-        return db
+        # mode=rw: a missing ledger is never silently recreated.
+        self.assert_current()
+        with closing(sqlite3.connect(Path(self.path).as_uri() + "?mode=rw", uri=True, timeout=2)) as db:
+            self.assert_current()
+            db.execute("PRAGMA synchronous=FULL")
+            with db:
+                yield db
+                self.assert_current()
+            self.assert_current()
 
     def claim(self, envelope, current):
         target = envelope["target"]
@@ -156,6 +192,7 @@ class Ledger:
                                            allow_nan=False).encode()).hexdigest()
         try:
             with self.connect() as db:
+                self._schema(db)
                 db.execute("INSERT INTO attempts VALUES (?, ?, ?, ?, ?, 'claimed', NULL)",
                            (envelope["request_id"], target["resource"], target["container_id"],
                             digest, current.isoformat()))
@@ -185,6 +222,7 @@ class Gateway:
         self.token = ("Bearer " + token).encode("ascii")
         self.targets = {t["resource"]: dict(t) for t in targets}
         self.ledger, self.provider, self.enabled_epoch, self.clock = ledger, provider, enabled_epoch, clock
+        self._slots = BoundedSemaphore(4)
 
     def handle(self, envelope, key):
         deadline = validate(envelope, key, self.clock())
@@ -205,6 +243,7 @@ class Gateway:
             if (observed == envelope["expected_observation"]
                     and self.enabled_epoch() == envelope["epoch"] and self.clock() < deadline):
                 # No automatic retry even if the provider response is lost.
+                self.ledger.assert_current()
                 status = "unknown"
                 self.provider.restart(target["container_id"], deadline)
                 status = "submitted"
@@ -239,7 +278,13 @@ class Gateway:
                     raw = environ["wsgi.input"].read(length)
                     if len(raw) != length:
                         raise ValueError("incomplete body")
-                    status, reply = self.handle(decode(raw), environ.get("HTTP_IDEMPOTENCY_KEY"))
+                    if not self._slots.acquire(blocking=False):
+                        status = 503
+                    else:
+                        try:
+                            status, reply = self.handle(decode(raw), environ.get("HTTP_IDEMPOTENCY_KEY"))
+                        finally:
+                            self._slots.release()
         except (ValueError, TypeError, UnicodeError, RecursionError):
             status = 400
         except Exception:

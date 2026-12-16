@@ -18,6 +18,7 @@ if load_dotenv is not None:
 SECRET_KEY = os.getenv('DJANGO_SECRET_KEY', 'dev-only-change-me')
 TESTING = 'test' in sys.argv
 DEBUG = os.getenv('DJANGO_DEBUG', '1' if TESTING else '0') == '1'
+OPSHUB_HARDENED_RUNTIME = os.getenv('OPSHUB_HARDENED_RUNTIME', '0') == '1'
 ALLOWED_HOSTS = [host.strip() for host in os.getenv('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',') if host.strip()]
 
 INSTALLED_APPS = [
@@ -41,6 +42,7 @@ MIDDLEWARE = [
     'config.workspace.RuntimeBoundary',
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -92,6 +94,15 @@ if OPSHUB_DJANGO_UI_ENABLED and (len(SECRET_KEY) < 32 or SECRET_KEY == 'dev-only
 if OPSHUB_DJANGO_UI_ENABLED and not DEBUG:
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
+if OPSHUB_HARDENED_RUNTIME:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SESSION_COOKIE_HTTPONLY = True
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    SECURE_REFERRER_POLICY = 'same-origin'
+    X_FRAME_OPTIONS = 'DENY'
+    # Trusted TLS termination is configured outside Django. Never trust
+    # X-Forwarded-Proto automatically from an arbitrary client.
 LOGIN_URL = 'dashboard:login'
 LOGIN_REDIRECT_URL = 'dashboard:index'
 LOGOUT_REDIRECT_URL = 'dashboard:login'
