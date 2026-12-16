@@ -63,3 +63,16 @@ jobs:
           "$RUNNER_TEMP/opshub-audit/bin/python" -m pip install -r requirements-build.txt
           "$RUNNER_TEMP/opshub-audit/bin/python" -m pip install 'pip-audit==2.10.1'
           "$RUNNER_TEMP/opshub-audit/bin/pip-audit" --strict --path "$site"
+      - name: Verify default vector encoder on synthetic text
+        if: matrix.profile == 'web'
+        shell: bash
+        run: |
+          "$RUNNER_TEMP/opshub-runtime/bin/python" - <<'PY'
+          from apps.knowledge.vector_embeddings import encoder
+          import numpy as np
+          output = np.asarray(encoder('default')(['test', 'test', 'database health']))
+          assert output.shape == (3, 384)
+          assert np.allclose(np.linalg.norm(output, axis=1), 1.0)
+          assert np.allclose(output[0], output[1])
+          assert not np.allclose(output[0], output[2])
+          PY

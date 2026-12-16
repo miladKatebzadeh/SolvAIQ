@@ -94,7 +94,22 @@ The stricter cryptography minimum is 50.0.2 (within the patched 50.x major);
 pip is pinned to 26.3.1. Re-run all profiles and functional tests to verify.
 The audit listed no fix versions for chromadb (PYSEC-2026-311,
 PYSEC-2026-3813/3814/3815) or orjson (PYSEC-2026-4403/4404/4405/4406).
-Treat those findings as outstanding, not as proof of exploitable application
-paths. Review upstream remediation or a tested dependency replacement before
-release; do not waive the gate to get a green build. The hosted application's
-separate environment is also outside this local runtime inventory.
+The local runtime now uses the Chroma v2 HTTP API with standard-library
+JSON and local embeddings. Rebuild from a clean environment to remove the old
+SDK and its orjson dependency. Keep strict inventory checks on every profile.
+The hosted environment remains outside this local inventory.
+
+## Vector compatibility
+
+The service must expose Chroma v2 on the configured private host and port,
+with default_tenant/default_database. The old v1 heartbeat fallback was
+removed. Validate against a disposable collection before rollout. Verify
+counts, filtered queries, indexing and revision pruning. Keep existing
+collection names and model settings. No reindex or data deletion on upgrade.
+The default MiniLM encoder reuses the trusted local Chroma ONNX cache or
+downloads the checksum-verified archive on first use. Pre-provision that
+cache for offline workers. Custom model names require sentence-transformers
+in the deployment. The CI encoder smoke test uses synthetic input.
+SQL retrieval is still available on vector failures. Inspect index failures
+separately. The external Chroma server requires independent version and
+access review before deployment. Removing the Python SDK does not patch it.

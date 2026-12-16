@@ -22,6 +22,8 @@ jobs:
           python-version: '3.12'
       - name: Compile Django source
         run: python -m compileall -q apps config remediation_executor manage.py
+      - name: Chroma v2 protocol regression (loopback only)
+        run: python -m unittest apps.knowledge.test_vector_http -v
       - name: Standalone gateway security regression (fake provider only)
         run: python -m unittest discover -s remediation_executor -t . -v
 
