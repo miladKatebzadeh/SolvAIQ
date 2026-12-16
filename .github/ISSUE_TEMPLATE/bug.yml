@@ -1,0 +1,28 @@
+name: Bug report
+description: Report a reproducible problem using synthetic data.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For vulnerabilities or leaked secrets, follow the [security policy](https://github.com/miladKatebzadeh/backend/blob/master/SECURITY.md). Remove private data, tokens and internal URLs.
+  - type: input
+    id: environment
+    attributes:
+      label: Commit and environment
+      description: Include the commit SHA, OS, Python version and setup (SQLite or Compose).
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start with a clean checkout and a minimal synthetic example.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed behavior
+      description: Include only the relevant sanitized error message.
+    validations:
+      required: true

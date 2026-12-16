@@ -1,0 +1,12 @@
+# Minimal Django checks and local SQLite development on Python 3.12
+Django>=5.1,<6.0
+djangorestframework>=3.15
+django-cors-headers>=4.4
+requests>=2.32
+PyYAML>=6.0
+python-dotenv>=1.0
+whitenoise>=6.8,<7
+cryptography>=50.0.2,<51
+celery[redis]>=5.5,<6
+pypdf>=5.0
+-r requirements-drain3.txt
