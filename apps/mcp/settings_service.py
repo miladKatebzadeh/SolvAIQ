@@ -337,10 +337,8 @@ def probe_settings(data):
         elif service == 'chroma':
             host = _clean_setting('chroma_host', _probe_value(data, 'chroma_host'))
             port = _clean_setting('chroma_port', _probe_value(data, 'chroma_port'))
-            probed = requests.get(f'http://{host}:{port}/api/v2/heartbeat', timeout=3, allow_redirects=False)
-            if probed.status_code == 404:
-                probed = requests.get(f'http://{host}:{port}/api/v1/heartbeat', timeout=3, allow_redirects=False)
-            _check_response(probed)
+            from apps.knowledge.vector_http import VectorClient
+            VectorClient(host, int(port), 'default').heartbeat()
             message = 'heartbeat'
             extra = {}
         elif service == 'langfuse':

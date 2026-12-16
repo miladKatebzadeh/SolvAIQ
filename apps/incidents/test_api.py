@@ -8,7 +8,12 @@ from .models import Incident, IncidentEvent
 class IncidentAPITests(TestCase):
     def setUp(self):
         from django.contrib.auth import get_user_model
-        self.client = APIClient()
+        from unittest.mock import patch
+        import os
+        keys = patch.dict(os.environ, OPSHUB_API_KEY='a'*40, OPSHUB_ADMIN_KEY='b'*40)
+        keys.start()
+        self.addCleanup(keys.stop)
+        self.client = APIClient(HTTP_X_API_KEY='a'*40, HTTP_X_OPSHUB_ADMIN_KEY='b'*40)
         self.client.force_authenticate(get_user_model().objects.create_user("oncall"))
         now = timezone.now()
         self.incident = Incident.objects.create(
@@ -102,7 +107,7 @@ class IncidentAPITests(TestCase):
     def test_handoff_uses_verified_identity(self):
         from django.contrib.auth import get_user_model
         from rest_framework.authtoken.models import Token
-        client = APIClient()
+        client = APIClient(HTTP_X_API_KEY='a'*40)
         path = f"/api/incidents/{self.incident.id}/"
         changes = {"take_ownership": True, "note": "Checking storage.", "status": "investigating", "actor": "other"}
         self.assertEqual(client.patch(path, changes, format="json").status_code, 401)

@@ -12,7 +12,12 @@ from apps.mcp.diagnostics import gather, maybe_execute
 
 class IncidentChatTests(TestCase):
     def setUp(self):
-        self.client = APIClient()
+        from unittest.mock import patch
+        import os
+        keys = patch.dict(os.environ, OPSHUB_API_KEY='a'*40, OPSHUB_ADMIN_KEY='b'*40)
+        keys.start()
+        self.addCleanup(keys.stop)
+        self.client = APIClient(HTTP_X_API_KEY='a'*40, HTTP_X_OPSHUB_ADMIN_KEY='b'*40)
         self.incident = Incident.objects.create(
             fingerprint="c" * 64,
             source=Incident.Source.DOCKER,

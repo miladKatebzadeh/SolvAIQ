@@ -132,5 +132,5 @@ class MigrationPhaseThreeTests(TestCase):
         self.assertEqual(tool.code, 'original')
         draft = MCPTool.objects.create(name='draft-tool', status='draft', code='print("draft")')
         with patch('apps.mcp.views.MCPSandboxExecutor.execute_tool_safe') as execute:
-            self.assertEqual(self.client.post(f'/api/mcp/tools/{draft.pk}/run/', {'target': 'worker'}).status_code, 400)
+            self.assertEqual(self.client.post(f'/api/mcp/tools/{draft.pk}/run/', {'target': 'worker'}).status_code, 403)
             execute.assert_not_called()

@@ -16,6 +16,8 @@ def errors():
     failures = []
     if not settings.OPSHUB_HARDENED_RUNTIME:
         failures.append('OPSHUB_HARDENED_RUNTIME')
+    if os.getenv('OPSHUB_CHROMA_TLS') != '1':
+        failures.append('OPSHUB_CHROMA_TLS')
     if settings.DEBUG:
         failures.append('DJANGO_DEBUG')
     if not settings.ALLOWED_HOSTS or any('*' in host or host.startswith('.') for host in settings.ALLOWED_HOSTS):

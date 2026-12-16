@@ -11,6 +11,8 @@ from django.utils import timezone
 from rest_framework import decorators, response, status, viewsets
 
 from apps.audit.models import AuditEvent
+from config.permissions import ToolAdmin, SettingsAdmin, admin_key
+from apps.dashboard.settings_policy import validate_changes, probe_data
 from apps.mcp.diagnostics import diagnose, reset_langfuse
 from apps.mcp.models import MCPTool, MCPToolVersion, SystemSetting, get_setting, set_setting
 from apps.mcp.runtime import MCPSandboxExecutor
@@ -22,6 +24,7 @@ from apps.mcp.settings_service import (
 
 
 class MCPToolViewSet(viewsets.ModelViewSet):
+    permission_classes = [ToolAdmin]
     serializer_class = MCPToolSerializer
 
     def get_queryset(self):
@@ -172,7 +175,10 @@ def mcp_ai_chat(request):
         )
     # Opening an Incident chat is diagnosis, not approval to execute a tool.
     # Incident-linked calls need an explicit remediation flag, even if auto mode is on.
-    allow_remediation = not settings.OPSHUB_CONTROLLED_WORKFLOW_ENABLED and (requested if incident is not None else (auto or requested))
+    if requested and not admin_key(request):
+        return response.Response({'detail': 'Operator authorization required.'}, status=403)
+    allow_remediation = (not settings.OPSHUB_CONTROLLED_WORKFLOW_ENABLED and admin_key(request)
+                         and (requested if incident is not None else (auto or requested)))
     resource_scope = ({
         'source': incident.source,
         'resource': incident.resource,
@@ -207,27 +213,30 @@ def mcp_ai_chat(request):
 
 
 @decorators.api_view(['GET', 'POST'])
+@decorators.permission_classes([SettingsAdmin])
 def save_system_settings(request):
     if request.method == 'GET':
         return response.Response(_stored_settings())
-    return save_settings(request.data, actor=request.user.get_username() if request.user.is_authenticated else 'system')
+    return save_settings(request.data, validator=validate_changes, allow_reindex=False, actor=request.user.get_username() if request.user.is_authenticated else 'system')
 
 
 @decorators.api_view(['POST'])
+@decorators.permission_classes([SettingsAdmin])
 def test_system_settings(request):
-    return probe_settings(request.data)
+    service = request.data.get('service') if isinstance(request.data, dict) else None
+    data = probe_data(service) if isinstance(service, str) else None
+    if data is None or set(request.data) != {'service'}:
+        return response.Response({'status': 'invalid', 'detail': 'Use an approved saved service only.'}, status=400)
+    return probe_settings(data)
 
 
 @decorators.api_view(['GET'])
+@decorators.permission_classes([SettingsAdmin])
 def list_local_ollama_models(request):
-    override = str(request.GET.get('host') or '').strip()
-    if override:
-        try:
-            ollama_host = _clean_setting('ollama_host', override)
-        except ValueError as exc:
-            return response.Response({'status': 'invalid', 'models': [], 'message': str(exc)}, status=400)
-    else:
-        ollama_host = get_setting('ollama_host', os.getenv('OLLAMA_HOST', 'http://localhost:11434'))
+    data = probe_data('ollama')
+    if data is None or 'host' in request.GET:
+        return response.Response({'status': 'invalid', 'models': []}, status=400)
+    ollama_host = data['ollama_host']
     try:
         import ollama
         client = ollama.Client(host=ollama_host)

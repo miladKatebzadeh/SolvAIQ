@@ -11,9 +11,11 @@ RUN python -m pip install --no-cache-dir -r requirements-build.txt \
     && python -m pip install --no-cache-dir -r requirements.txt \
     && gunicorn --version
 
+RUN groupadd --gid 10001 opshub && useradd --uid 10001 --gid 10001 --create-home opshub
 COPY . .
 RUN OPSHUB_DJANGO_UI_ENABLED=0 python manage.py collectstatic --noinput
 
+USER 10001:10001
 EXPOSE 3000
 
 CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:3000", "--workers", "2"]

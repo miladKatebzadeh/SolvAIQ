@@ -5,6 +5,9 @@ on:
   push:
     branches: [master]
 
+env:
+  DJANGO_SECRET_KEY: ci-only-placeholder-for-disposable-django-checks
+
 permissions:
   contents: read
 
@@ -52,7 +55,7 @@ jobs:
         run: |
           python manage.py check
           python manage.py makemigrations dashboard knowledge collector audit incidents mcp --check --dry-run
-          python manage.py test apps.mcp.tests_incident_chat apps.mcp.tests_source_evidence apps.mcp.tests_incident_context apps.mcp.tests_diagnostic_reporting apps.mcp.tests_trace_presentation apps.dashboard config.test_hardening apps.incidents.test_api apps.incidents.test_signals apps.incidents.test_ml_signal_review apps.incidents.test_signal_correlation apps.incidents.test_prioritization apps.incidents.test_blast_radius apps.incidents.test_aiops_evaluation apps.knowledge.tests apps.knowledge.test_evaluation apps.knowledge.test_lexical_index apps.knowledge.test_reranker apps.knowledge.test_query_expansion apps.knowledge.test_contextual apps.knowledge.test_index_queue apps.knowledge.test_pdf_jobs apps.knowledge.test_vector_prune apps.collector.test_celery_cycle --noinput
+          python manage.py test apps.mcp.tests_incident_chat apps.mcp.tests_source_evidence apps.mcp.tests_incident_context apps.mcp.tests_diagnostic_reporting apps.mcp.tests_trace_presentation apps.dashboard config.test_hardening config.test_security config.test_workspace apps.incidents.test_api apps.incidents.test_signals apps.incidents.test_ml_signal_review apps.incidents.test_signal_correlation apps.incidents.test_prioritization apps.incidents.test_blast_radius apps.incidents.test_aiops_evaluation apps.knowledge.tests apps.knowledge.test_evaluation apps.knowledge.test_lexical_index apps.knowledge.test_reranker apps.knowledge.test_query_expansion apps.knowledge.test_contextual apps.knowledge.test_index_queue apps.knowledge.test_pdf_jobs apps.knowledge.test_vector_prune apps.collector.test_celery_cycle --noinput
 
   celery-redis:
     runs-on: ubuntu-latest
