@@ -1,0 +1,3 @@
+# Reviewed build-tool version shared by image builds and CI.
+# Keep the installed pip in the dependency audit; update after advisory review.
+pip==26.3.1

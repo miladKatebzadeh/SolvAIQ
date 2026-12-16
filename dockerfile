@@ -6,8 +6,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-COPY requirements.txt .
-RUN pip install  -r requirements.txt && gunicorn --version
+COPY requirements.txt requirements-build.txt .
+RUN python -m pip install --no-cache-dir -r requirements-build.txt \
+    && python -m pip install --no-cache-dir -r requirements.txt \
+    && gunicorn --version
 
 COPY . .
 RUN OPSHUB_DJANGO_UI_ENABLED=0 python manage.py collectstatic --noinput

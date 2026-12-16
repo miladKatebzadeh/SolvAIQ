@@ -61,7 +61,12 @@ profiles: web, Celery/Flower, Celery/Flower plus MCP, and standalone MCP.
 Versions and audit results appear in the individual job logs. Each profile
 must resolve, pass pip check, and complete a strict installed-package audit;
 no ignored advisories or continue-on-error. Audit tooling uses a separate
-virtual environment. Checkout and setup-python actions are pinned to the
+virtual environment. Both image Dockerfiles and CI use the same reviewed
+pip pin in requirements-build.txt; use it when provisioning a standalone
+MCP environment as well. The initial audit detected advisories in the
+runner's seed pip 25.0.1, so the pin is installed before resolving runtime
+dependencies and is itself included in the audit. No vulnerability is
+ignored. Checkout and setup-python actions are pinned to the
 commit behind their existing major tags at review time; review updates
 before changing the pins.
 
