@@ -2,7 +2,7 @@
 
 Scope: repository-side defense-in-depth and repeatable checks; no production
 or real staging operations. Keep all live mutation flags disabled.
-Use the existing PR 61 as the single review surface.
+Phase 12.8b was reviewed in PR 61. Follow-up release verification does not authorize deployment.
 
 | Track | Repository change | Remaining operational evidence |
 |---|---|---|
@@ -11,7 +11,7 @@ Use the existing PR 61 as the single review surface.
 | Authentication/secrets | constant-time API key check, opt-in no missing key, Fernet-only new writes, redacted preflight, secure cookies | rotate credentials, separate secret distribution, migrate legacy encrypted settings, trusted HTTPS ingress |
 | Database | existing SQL fences, historical migration checks, read-only cross-ledger comparison | least-privilege runtime roles, encrypted backups, migration rehearsal and restore on disposable instance |
 | API/limits | per-process gateway cap of four, frame denial in strict mode, existing payload/deadline limits | reverse proxy request/body/time/rate limits across processes and hosts, auth abuse tests |
-| Supply chain | read-only CI token, no persisted checkout credentials, manual resolved dependency audit | resolve reported CVEs, lock/hash dependencies and pin reviewed images/actions, audit actual shipped images |
+| Supply chain | read-only CI token, no persisted checkout credentials, pinned CI actions, automatic and manual resolved dependency audits | resolve reported CVEs, lock/hash dependencies and pin reviewed images, audit actual shipped images |
 | Chaos/DR | existing fake-provider fault tests, read-only receipt reconciliation tests | kill processes, partition network, restore backups offline, verify real app-level probes and recovery objectives |
 | Release | static preflight and this checklist | independent security review and signed operational acceptance |
 
@@ -54,11 +54,29 @@ statuses. The snapshot tool emits counts, not IDs or credentials.
 
 ## Supply-chain review
 
-Run the manual Dependency and runtime inventory workflow. A successful
-dependency resolution is not proof of security. The audit checks the resolved
-Python dependency set, not containers, operating-system packages or vendored
-models; it does not replace immutable builds, SBOM review or a real image scan.
-Keep release blocked until findings are reviewed and remediated.
+Run the Dependency and runtime inventory workflow manually for a release
+candidate. It also runs on dependency, Dockerfile and audit-workflow changes
+in pull requests and on master. It resolves four separate clean Python 3.12
+profiles: web, Celery/Flower, Celery/Flower plus MCP, and standalone MCP.
+Versions and audit results appear in the individual job logs. Each profile
+must resolve, pass pip check, and complete a strict installed-package audit;
+no ignored advisories or continue-on-error. Audit tooling uses a separate
+virtual environment. Checkout and setup-python actions are pinned to the
+commit behind their existing major tags at review time; review updates
+before changing the pins.
+
+A successful dependency resolution is not proof of security. The audit does
+not inspect optional Drain3/reranker environments, OS packages, containers,
+vendored models or the exact packages shipped by an independently built image.
+It does not replace immutable builds, SBOM review or a real image scan. Keep
+release blocked until findings are reviewed and remediated.
 
 Record actual staging evidence for every remaining item in the table above;
 no repository test can certify a host that has not been inspected.
+
+The hardened topology validator now requires the exact known service/network
+memberships, loopback-only web/Flower target ports, expected named volumes,
+and application capability/privilege protections. It rejects unexpected
+service modes, host/bind mounts and external network/volume backends. It is
+a static contract: new services or planned topology changes must update the
+policy and tests explicitly. It cannot prove live egress or host isolation.
