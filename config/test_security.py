@@ -18,7 +18,7 @@ class BoundaryTests(TestCase):
 
     def test_no_key_no_access(self):
         with patch.dict(os.environ, OPSHUB_API_KEY=''):
-            for path in ('/api/incidents/', '/api/knowledge/documents/', '/api/mcp/settings/'):
+            for path in ('/api/infrastructure/telemetry/', '/api/incidents/', '/api/knowledge/documents/', '/api/mcp/settings/'):
                 self.assertEqual(APIClient().get(path).status_code, 403, path)
 
     def test_key_separation(self):
@@ -52,3 +52,28 @@ class BoundaryTests(TestCase):
         with patch.dict(os.environ, OPSHUB_CREDENTIAL_KEY=''):
             with self.assertRaises(ValueError):
                 encrypt_secret('placeholder')
+
+    def test_secret_upgrade_is_atomic_and_dry_by_default(self):
+        import io
+        from cryptography.fernet import Fernet
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        from apps.mcp.models import SystemSetting
+        from apps.mcp.secrets import decrypt_secret
+        with patch.dict(os.environ, OPSHUB_CREDENTIAL_KEY=Fernet.generate_key().decode()):
+            first = SystemSetting.objects.create(key='jenkins_token', value='fixture-value')
+            output = io.StringIO()
+            call_command('migrate_setting_secrets', stdout=output)
+            first.refresh_from_db()
+            self.assertEqual(first.value, 'fixture-value')
+            broken = SystemSetting.objects.create(key='langfuse_secret_key', value='enc:v1:invalid')
+            with self.assertRaises(CommandError):
+                call_command('migrate_setting_secrets', apply=True, stdout=output)
+            first.refresh_from_db()
+            self.assertEqual(first.value, 'fixture-value')
+            broken.delete()
+            call_command('migrate_setting_secrets', apply=True, stdout=output)
+            first.refresh_from_db()
+            self.assertTrue(first.value.startswith('enc:v2:'))
+            self.assertEqual(decrypt_secret(first.value), 'fixture-value')
+            self.assertNotIn('fixture-value', output.getvalue())
