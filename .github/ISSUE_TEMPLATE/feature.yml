@@ -1,0 +1,22 @@
+name: Feature request
+description: Propose a change to the product or contributor experience.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the workflow and where you get stuck. Use fictional examples.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would success look like?
+      description: Give one observable result that a contributor could test.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Alternatives and tradeoffs
+      description: Mention any effects on existing installations or resource use.
