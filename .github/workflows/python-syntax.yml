@@ -150,6 +150,24 @@ jobs:
           DB_PASSWORD: ci-only-password
         run: python manage.py test apps.collector.test_postgres_lock apps.knowledge.test_index_queue apps.knowledge.test_pdf_jobs apps.dashboard.test_workflow apps.dashboard.test_workflow_postgres apps.dashboard.test_structured_actions apps.dashboard.test_workflow_policy apps.dashboard.test_remediation_rehearsal apps.dashboard.test_remediation_preflight apps.dashboard.test_remediation_dispatch apps.dashboard.test_live_recovery apps.dashboard.test_recovery_escalation apps.dashboard.test_remediation_stop apps.dashboard.test_controlled_rollback apps.dashboard.test_healing_policy apps.dashboard.test_remediation_e2e apps.dashboard.test_isolated_checks apps.dashboard.test_recovery apps.dashboard.test_feedback apps.dashboard.test_incident_memory apps.dashboard.test_graph_retrieval apps.dashboard.test_ml_diagnostic_context apps.dashboard.test_blast_radius_context apps.dashboard.test_intelligence_views apps.incidents.test_signals apps.incidents.test_ml_signal_review apps.incidents.test_signal_correlation apps.incidents.test_prioritization apps.incidents.test_blast_radius apps.incidents.test_aiops_evaluation --noinput
 
+      - name: Verify restricted runtime role on disposable PostgreSQL
+        env:
+          DB_ENGINE: django.db.backends.postgresql
+          DB_HOST: 127.0.0.1
+          DB_PORT: '5432'
+          DB_NAME: opshub_ci
+          DB_USER: opshub_runtime
+          OPSHUB_DB_ADMIN_USER: opshub
+          OPSHUB_DISABLE_COLLECTOR: '1'
+          OPSHUB_DISABLE_LAYA: '1'
+        run: |
+          export DB_PASSWORD="$(openssl rand -hex 32)"
+          export OPSHUB_DB_ADMIN_PASSWORD="$(openssl rand -hex 32)"
+          PGPASSWORD=ci-only-password psql -h 127.0.0.1 -U opshub -d opshub_ci -v ON_ERROR_STOP=1 -c "ALTER ROLE opshub PASSWORD '$OPSHUB_DB_ADMIN_PASSWORD'"
+          python deployments/celery/provision_runtime.py
+          python deployments/celery/provision_runtime.py
+          python manage.py shell -c "from django.db import connection; c=connection.cursor(); c.execute(\"SELECT NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolbypassrls AND has_table_privilege(current_user,'auth_user','SELECT') AND NOT has_table_privilege(current_user,'django_migrations','UPDATE') FROM pg_roles WHERE rolname=current_user\"); assert c.fetchone() == (True,)"
+
 
   compose-config:
     runs-on: ubuntu-latest
@@ -160,6 +178,8 @@ jobs:
       - name: Test topology policy with synthetic mutations
         run: python -m unittest deployments.celery.test_check_topology -v
       - name: Validate Compose topology
+        env:
+          OPSHUB_DB_ADMIN_PASSWORD: disposable-compose-render-placeholder
         run: |
           cp deployments/celery/runtime.env.example .env.runtime
           docker compose --env-file .env.runtime config --quiet

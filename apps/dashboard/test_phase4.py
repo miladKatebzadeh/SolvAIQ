@@ -125,9 +125,12 @@ class MigrationPhaseFourTests(TestCase):
         self.assertEqual(self.client.post(self.url, {'section': 'auto_remediate', 'auto_remediate': '1'}).status_code, 400)
         self.assertEqual(get_setting('auto_remediate'), '0')
 
+    @override_settings(SECRET_KEY='fixture-only')
     def test_legacy_cipher_compatibility_and_wrong_key(self):
         with patch.dict(os.environ, {'OPSHUB_CREDENTIAL_KEY': ''}):
-            legacy = encrypt_secret('legacy-test')
+            with self.assertRaises(ValueError):
+                encrypt_secret('legacy-test')
+        legacy = 'enc:v1:AAAAAAAAAAAAAAAAAAAAAJZYkf4uYhPBa9Kg3sjG8ESRqU92xnSi95J-mCcy0ylZElqlzQhNHk0dODQ='
         self.assertTrue(legacy.startswith('enc:v1:'))
         self.assertEqual(decrypt_secret(legacy), 'legacy-test')
         modern = encrypt_secret('new-test')

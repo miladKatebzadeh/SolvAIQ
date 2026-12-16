@@ -145,7 +145,11 @@ class OllamaDiagnosticsUnitTests(SimpleTestCase):
 
 class OllamaDiagnosticsApiTests(TestCase):
     def setUp(self):
-        self.client = APIClient()
+        import os
+        env = patch.dict(os.environ, OPSHUB_API_KEY='a'*40)
+        env.start()
+        self.addCleanup(env.stop)
+        self.client = APIClient(HTTP_X_API_KEY='a'*40)
         now = timezone.now()
         self.incident = Incident.objects.create(
             fingerprint="o" * 64,

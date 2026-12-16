@@ -2,13 +2,18 @@ import json
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+import os
 
 from .vector_http import VectorClient
 
 
 class ProtocolTests(unittest.TestCase):
     def setUp(self):
+        env = patch.dict(os.environ, OPSHUB_CHROMA_TLS='0', OPSHUB_CHROMA_TOKEN='',
+                         OPSHUB_HARDENED_RUNTIME='0')
+        env.start()
+        self.addCleanup(env.stop)
         self.calls = []
         self.status = 200
         self.reply = {'id': 'aaaaaaaa-1111-2222-3333-444444444444'}
@@ -56,6 +61,14 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(self.calls[-1][2]['where'], {'section': 'ops'})
         self.collection.query(query_texts=['test'], n_results=1)
         self.assertNotIn('where', self.calls[-1][2])
+
+    def test_no_cleartext_token_or_hardened_downgrade(self):
+        for env in ({'OPSHUB_HARDENED_RUNTIME': '1'}, {'OPSHUB_CHROMA_TOKEN': 'fake'},
+                    {'OPSHUB_CHROMA_TLS': '1', 'OPSHUB_CHROMA_TOKEN': 'fake',
+                     'OPSHUB_CHROMA_AUTHORITY': 'different.test:443'}):
+            with patch.dict(os.environ, env), self.assertRaises(ValueError):
+                self.client.heartbeat()
+        self.assertEqual(len(self.calls), 1)
 
     def test_maintenance(self):
         self.reply = {'ids': ['1']}
