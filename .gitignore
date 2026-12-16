@@ -1,20 +1,28 @@
-# Runtime secrets and generated local files
-.env.runtime
-.env.runtime.*
-.env.local
-.env.local.*
-*.sqlite3
-celerybeat-schedule*
-__pycache__/
-*.py[cod]
-.venv/
-venv/
-staticfiles/
-.venv-mcp/
-
+# Private configuration and credentials
 .env
 .env.*
 *.env
 !.env.example
 *.pem
 *.key
+
+# Python environments, caches and test output
+.venv/
+.venv-mcp/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Local Django and Celery state
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+celerybeat-schedule*
+staticfiles/

@@ -27,6 +27,31 @@ flowchart TD
 | Understand background processing | [Compose services](../compose.yaml) and [Celery deployment files](../deployments/celery/) |
 | Review execution boundaries | [Standalone gateway](../remediation_executor/) and [security regression tests](../config/test_security.py) |
 
+## Guides by topic
+
+Start with [local development](development.md) for a first checkout. The numbered phase notes below describe individual features as they evolved. For current credentials and deployment requirements, use the [security upgrade guide](SECURITY_UPGRADE.md).
+
+### Signals and incident analysis
+
+- [Unified signal model](UNIFIED_AIOPS.md) · [Event clustering](EVENT_CLUSTERING.md) · [Topology correlation](TOPOLOGY_CORRELATION.md)
+- [Log templates](LOG_TEMPLATES.md) · [Statistical anomalies](STATISTICAL_ANOMALY.md)
+- [Forecasting](FORECASTING.md) · [Predictive alerts](PREDICTIVE_ALERTS.md) · [Model evaluation and drift](ML_EVALUATION.md)
+
+### Diagnostics and integrations
+
+- [Incident diagnosis](AUTONOMOUS_INCIDENT_DIAGNOSTICS.md) · [Langfuse trace guide](LANGFUSE_TRACE_GUIDE.md)
+- [Knowledge retrieval](ADVANCED_RAG.md) · [MCP integration](STANDARD_MCP.md)
+
+### Operator review and recovery
+
+- [Controlled workflow](CONTROLLED_WORKFLOW.md) · [Remediation controls](SECURE_REMEDIATION.md) · [Human approval policy](SELF_HEALING_POLICY.md)
+- [Execution gateway](REMEDIATION_EXECUTION_GATEWAY.md) · [Emergency stop](EMERGENCY_STOP.md)
+- [Recovery verification](LIVE_RECOVERY_VERIFICATION.md) · [Rollback handoff](CONTROLLED_ROLLBACK.md) · [End-to-end tests](REMEDIATION_E2E_HARDENING.md)
+
+### Runtime and deployment
+
+- [Django console](DJANGO_UI_MIGRATION.md) · [Celery and Redis](CELERY_REDIS.md) · [Hosted mode](../hosted/README.md)
+
 ## Before running the full stack
 
 The [local Compose stack](../compose.yaml) runs the web application, PostgreSQL, Redis, Celery workers, Beat and Flower. Service integrations such as Jenkins and Prometheus are external. The [development walkthrough](development.md) covers a smaller SQLite setup.

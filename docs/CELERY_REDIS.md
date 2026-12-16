@@ -30,7 +30,7 @@ delivery, not exactly-once execution. No destructive operation is authorized.
    CELERY_BROKER_URL=redis://127.0.0.1:6379/0
    OPSHUB_DISABLE_COLLECTOR=1
    ```
-   Preserve the existing Django signing/credential keys and database configuration.
+   Follow the [security upgrade guide](SECURITY_UPGRADE.md) before changing signing keys, stored credentials or database roles.
    Use PostgreSQL for multiple workers. If you use containers, loopback refers
    to the container itself; use the private Redis service DNS instead.
 5. Run `python manage.py migrate`.
@@ -181,14 +181,17 @@ Replace all credential placeholders. Generate the Django key, API key and DB
 and Flower passwords using `python -c "import secrets; print(secrets.token_urlsafe(48))"`
 (each value independently); generate the Fernet key using
 `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
-For an existing database, retain the original credential key and signing key
-where required, and arrange backup/restore into the new database before cutover.
-Do not commit runtime secrets. The example uses local HTTP DEBUG mode only.
+Inject a separate `OPSHUB_DB_ADMIN_PASSWORD` through the deployment environment.
+Keep it outside `.env.runtime`. The application uses `DB_PASSWORD` for the
+restricted `opshub_runtime` role. For an existing installation follow the
+[security upgrade guide](SECURITY_UPGRADE.md) before changing credentials or volumes.
+
+The example disables debug. Use HTTPS ingress for secure session cookies.
 Set reachable URLs (localhost inside containers means the container itself).
-The new image excludes env files and runs as an unprivileged user.
-The legacy root Dockerfile and Jenkins deployment are not migrated.
+Validate the configuration without printing credentials before starting.
 
 ```sh
+docker compose --env-file .env.runtime config --quiet
 docker compose --env-file .env.runtime up -d --build
 docker compose --env-file .env.runtime ps
 docker compose --env-file .env.runtime logs migrate
