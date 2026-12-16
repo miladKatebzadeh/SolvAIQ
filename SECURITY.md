@@ -3,7 +3,7 @@
 Please keep suspected vulnerabilities, exposed secrets and private incident data out of public issues, pull requests and discussions.
 
 1. If available, use **Security → Report a vulnerability** on the [repository security page](https://github.com/miladKatebzadeh/backend/security).
-2. Otherwise, use a private contact method listed by the [maintainer](https://github.com/miladKatebzadeh). If none is available, request a private reporting channel without disclosing the issue.
+2. You can also email [miladkatebzadah@gmail.com](mailto:miladkatebzadah@gmail.com) directly. Use a general subject such as “OpsHub private security report”.
 3. Privately include the affected commit, deployment mode, potential impact and a minimal reproduction with synthetic data. Omit credentials, database dumps and private logs.
 
 If a real credential was exposed, revoke or rotate it through its provider immediately. Removing a file from Git does not invalidate the credential.

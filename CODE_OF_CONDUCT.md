@@ -7,6 +7,6 @@ These guidelines apply to project issues, pull requests, reviews and community d
 - Respect privacy. Ask before sharing private messages, identifying details or incident data.
 - Harassment, discrimination, threats, personal attacks, unwanted sexual attention and repeated disruption are unacceptable.
 
-Report concerns privately to the [maintainer](https://github.com/miladKatebzadeh) using a listed contact method. If needed, request a private channel without naming anyone publicly. Include links and context where safe. You can also use GitHub’s reporting tools, including when a concern involves the maintainer.
+Report concerns privately to [miladkatebzadah@gmail.com](mailto:miladkatebzadah@gmail.com). Include links and context where safe. You can also use GitHub’s reporting tools, including when a concern involves the maintainer.
 
 Maintainers may request changes, moderate comments or restrict participation depending on severity and repeated behavior. Keep reports confidential and do not retaliate against anyone who raises a concern.
