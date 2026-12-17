@@ -1,4 +1,4 @@
-# Contributing to OpsHub
+# Contributing to SolvAIQ
 
 A useful first contribution can be a reproducible bug report, a test or a correction to the setup instructions. Please read the [community guidelines](CODE_OF_CONDUCT.md). For anything sensitive, follow the [security policy](SECURITY.md).
 
@@ -21,8 +21,8 @@ For a larger change, open an issue describing the use case and proposed scope be
 1. Fork the repository on GitHub. Clone your fork and create a branch from the latest upstream master.
 
    ```bash
-   git clone https://github.com/YOUR-USERNAME/backend.git opshub
-   cd opshub
+   git clone https://github.com/YOUR-USERNAME/backend.git solvaiq
+   cd solvaiq
    git remote add upstream https://github.com/miladKatebzadeh/backend.git
    git fetch upstream
    git switch -c docs/first-setup upstream/master

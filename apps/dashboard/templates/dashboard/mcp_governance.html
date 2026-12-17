@@ -1,5 +1,5 @@
 {% extends 'dashboard/base.html' %}
-{% block title %}MCP governance | OpsHub{% endblock %}
+{% block title %}MCP governance | SolvAIQ{% endblock %}
 {% block content %}
 <div class="heading"><div><h1>MCP governance</h1><p class="muted">Authenticated governed HTTP tool events · last 24 hours · UTC timestamps shown in configured timezone.</p></div></div>
 <section class="panel"><h2>Usage and security events</h2><p>Started: {{ counts.started|default:0 }} · Successful: {{ counts.success|default:0 }} · Denied: {{ counts.denied|default:0 }} · Errors: {{ counts.error|default:0 }}</p><p class="muted">Counts represent event phases, not unique requests. A started call without a terminal event may have been interrupted. This view does not include unauthenticated HTTP requests or stdio calls.</p>

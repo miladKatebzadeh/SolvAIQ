@@ -1,5 +1,5 @@
 {% extends 'dashboard/base.html' %}
-{% block title %}Analysis {{ job.pk }} | OpsHub{% endblock %}
+{% block title %}Analysis {{ job.pk }} | SolvAIQ{% endblock %}
 {% block content %}
 <a href="{% url 'dashboard:ai_lab' %}">← AI Lab</a>
 <div class="heading"><div><p class="eyebrow">Analysis #{{ job.pk }}</p><h1>{{ job.result.title|default:"Diagnostic analysis" }}</h1>{% if job.incident %}<p><a href="{% url 'dashboard:incident_detail' job.incident.pk %}">{{ job.incident.title }}</a></p>{% endif %}</div><span class="pill">{{ job.get_status_display }}</span></div>

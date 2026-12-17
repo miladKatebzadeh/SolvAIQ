@@ -1,5 +1,5 @@
 {% extends 'dashboard/base.html' %}
-{% block title %}Remediation plan {{ plan.pk }} | OpsHub{% endblock %}
+{% block title %}Remediation plan {{ plan.pk }} | SolvAIQ{% endblock %}
 {% block content %}
 <a href="{% url 'dashboard:plans' %}">← Remediation review</a>
 <div class="heading"><div><h1>Plan #{{ plan.pk }}</h1><p><a href="{% url 'dashboard:incident_detail' plan.incident_id %}">{{ plan.incident.title }}</a> · {{ plan.scope.source }} / {{ plan.scope.resource }}</p><p>Owner: {{ plan.owner.get_username }} · State: {{ state }}</p>{% if plan.expires_at %}<p>Review / approval expires: {{ plan.expires_at|date:"Y-m-d H:i T" }}</p>{% endif %}</div></div>

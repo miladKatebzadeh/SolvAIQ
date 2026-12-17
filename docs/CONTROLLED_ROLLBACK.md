@@ -1,6 +1,6 @@
 # Phase 12.5a — controlled failure handoff for restart
 
-Restart is not reversible: OpsHub cannot restore process memory, connections
+Restart is not reversible: SolvAIQ cannot restore process memory, connections
 or prior lifetime by issuing another restart. This increment therefore adds
 a durable failure escalation, **not a rollback executor**. No inverse command,
 arbitrary shell, provider access, second restart, automatic retry, incident
@@ -54,7 +54,7 @@ fence release, incident closure, verified rollback or change to dispatch
 outcome is inferred. An expired or disputed case requires out-of-band review.
 
 An actual reversible action is implemented separately for the existing
-non-secret OpsHub tool_timeout configuration (5–180 seconds). This is not a
+non-secret SolvAIQ tool_timeout configuration (5–180 seconds). This is not a
 Docker/Jenkins rollback. It is opt-in, PostgreSQL-only, for a deployment
 explicitly identified as development or staging. Set OPSHUB_CONFIG_ROLLBACK_ENABLED
 and OPSHUB_CONFIG_ROLLBACK_ENVIRONMENT only after review; defaults deny.

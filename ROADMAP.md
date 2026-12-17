@@ -1,4 +1,4 @@
-# OpsHub roadmap
+# SolvAIQ roadmap
 
 [Overview](README.md) · [Contributing](CONTRIBUTING.md) · [Open starter issues](https://github.com/miladKatebzadeh/backend/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)
 

@@ -243,7 +243,7 @@ internal client are unchanged. This server is an OAuth resource server, not
 an authorization server. Use a trusted external issuer that issues RFC 9068
 style RS256 JWT access tokens for machine clients. The operator installs the
 issuer's RSA public key (at least 2048 bits); no signing key or client secret
-belongs on OpsHub. It does not fetch arbitrary JWKS or follow token header URLs.
+belongs on SolvAIQ. It does not fetch arbitrary JWKS or follow token header URLs.
 
 Example deployment environment, in a separate private process:
 ```dotenv
