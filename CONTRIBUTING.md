@@ -4,7 +4,9 @@ A useful first contribution can be a reproducible bug report, a test or a correc
 
 ## Pick a small task
 
-Check [open issues](https://github.com/miladKatebzadeh/backend/issues) and [active pull requests](https://github.com/miladKatebzadeh/backend/pulls) for overlapping work. Here are three ways to start.
+Start with [open good first issues](https://github.com/miladKatebzadeh/backend/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22). Each task links to the relevant files and describes how to verify the result. Read the latest comments and check for linked pull requests before choosing one. If you start work, leave a short comment so others can coordinate.
+
+For other ideas, see the [roadmap](ROADMAP.md). Check [open issues](https://github.com/miladKatebzadeh/backend/issues) and [active pull requests](https://github.com/miladKatebzadeh/backend/pulls) for overlapping work. Here are three ways to start.
 
 | Interest | First task | What to include |
 | --- | --- | --- |
