@@ -23,12 +23,15 @@ jobs:
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
-      - name: Block private environment and key files without printing contents
+      - name: Reject tracked Python caches and private configuration
         run: |
           python - <<'PY'
           import pathlib, subprocess
           for raw in subprocess.check_output(['git', 'ls-files', '-z']).split(b'\0'):
-              name = pathlib.Path(raw.decode(errors='replace')).name.lower()
+              path = pathlib.Path(raw.decode(errors='replace'))
+              if '__pycache__' in path.parts or path.suffix.lower() in ('.pyc', '.pyo'):
+                  raise SystemExit('Generated Python cache tracked in Git. Remove it from the index.')
+              name = path.name.lower()
               if name != '.env.example' and (name.startswith('.env.') or name.endswith(('.env', '.pem', '.key'))):
                   raise SystemExit('Private configuration or key filename tracked in Git')
           PY
