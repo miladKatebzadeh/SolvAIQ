@@ -1,5 +1,5 @@
 {% extends 'dashboard/base.html' %}
-{% block title %}Propose manual plan | OpsHub{% endblock %}
+{% block title %}Propose manual plan | SolvAIQ{% endblock %}
 {% block content %}
 <a href="{% url 'dashboard:diagnostic_detail' job.pk %}">← Analysis #{{ job.pk }}</a>
 <section class="panel"><h1>Propose manual remediation</h1><p>Target: {{ job.incident.source }} / {{ job.incident.resource }}</p>

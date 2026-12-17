@@ -1,5 +1,5 @@
 {% extends 'dashboard/base.html' %}
-{% block title %}Remediation review | OpsHub{% endblock %}
+{% block title %}Remediation review | SolvAIQ{% endblock %}
 {% block content %}
 <div class="heading"><div><h1>Remediation review</h1>{% if healing_enabled and perms.dashboard.view_healing_policy %}<a href="{% url 'dashboard:healing_assessments' %}">Self-healing assessments</a>{% endif %}{% if config_rollback_available %}<a href="{% url 'dashboard:config_rollback' %}">Controlled configuration rollback</a>{% endif %}<p class="muted">Human-controlled manual work only. No tool execution or automatic incident resolution.</p></div></div>
 <section class="panel"><p>Secure dispatch interlock: {% if stop_control.stopped %}STOPPED{% else %}Not stopped{% endif %}. Gateway state separate.</p>{% if stop_control.can_stop or stop_control.can_resume %}<a href="{% url 'dashboard:stop_status' %}">Emergency stop controls</a>{% endif %}</section>

@@ -1,5 +1,5 @@
 {% extends 'dashboard/base.html' %}
-{% block title %}{{ tool.name }} | OpsHub{% endblock %}
+{% block title %}{{ tool.name }} | SolvAIQ{% endblock %}
 {% block content %}
 <a href="{% url 'dashboard:tools' %}">← MCP tools</a>
 <div class="heading"><div><p class="eyebrow">MCP tool</p><h1>{{ tool.name }}</h1><p>{{ tool.get_status_display }}</p></div>{% if perms.mcp.change_mcptool and not tool.archived_at %}{% if tool.status == 'draft' or tool.status == 'disabled' %}<a class="primary" href="{% url 'dashboard:tool_edit' tool.pk %}">Edit draft</a>{% endif %}{% endif %}</div>

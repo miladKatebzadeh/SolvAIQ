@@ -1,5 +1,5 @@
 {% extends 'dashboard/base.html' %}
-{% block title %}PDF import | OpsHub{% endblock %}
+{% block title %}PDF import | SolvAIQ{% endblock %}
 {% block content %}
 <a href="{% url 'dashboard:knowledge' %}">← Knowledge base</a>
 <section class="panel"><h1>{{ job.filename }}</h1><p>PDF import #{{ job.pk }} · {{ job.get_status_display }} · Attempts {{ job.attempts }}/3</p>

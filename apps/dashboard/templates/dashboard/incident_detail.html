@@ -1,5 +1,5 @@
 {% extends 'dashboard/base.html' %}
-{% block title %}Incident {{ incident.pk }} | OpsHub{% endblock %}
+{% block title %}Incident {{ incident.pk }} | SolvAIQ{% endblock %}
 {% block content %}
 <a href="{% url 'dashboard:incidents' %}">← All incidents</a>
 <div class="heading"><div><p class="eyebrow">Incident #{{ incident.pk }}</p><h1>{{ incident.title }}</h1><p class="muted">{{ incident.resource }}</p></div><span class="pill {{ incident.severity }}">{{ incident.get_severity_display }}</span></div>

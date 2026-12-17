@@ -1,5 +1,5 @@
 {% extends 'dashboard/base.html' %}
-{% block title %}Incident intelligence | OpsHub{% endblock %}
+{% block title %}Incident intelligence | SolvAIQ{% endblock %}
 {% block content %}
 <div class="heading"><div><p class="eyebrow">Incident intelligence</p><h1>{% if advisory %}Advisory{% else %}Incident{% endif %} #{{ incident.pk }}</h1><p>{{ incident.source }} · {{ incident.resource }} · {{ incident.severity }} · {{ incident.status }}</p><p class="muted">Snapshot {{ generated_at|date:"Y-m-d H:i:s T" }}. Not a live health or causation claim.</p></div><a href="{% url 'dashboard:intelligence' %}">Back to overview</a></div>
 <section class="panel"><a href="{% url 'dashboard:incident_detail' incident.pk %}">Incident ledger</a>{% if perms.dashboard.add_diagnosticjob %} · <a href="{% url 'dashboard:incident_ai' incident.pk %}">Open AI Lab</a>{% endif %}{% if advisory %}<p>Operator-reviewed advisory; not confirmed failure. No remediation authorized.</p>{% endif %}{% if analysis_unavailable %}<p>Some analysis was unavailable. Check local configuration and incident state.</p>{% endif %}</section>

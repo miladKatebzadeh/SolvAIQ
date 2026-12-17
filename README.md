@@ -1,4 +1,4 @@
-# OpsHub
+# SolvAIQ
 
 **Investigate infrastructure incidents with the evidence behind each recommendation.**
 
@@ -8,7 +8,9 @@
 
 [Contribute](CONTRIBUTING.md) · [Roadmap](ROADMAP.md) · [Architecture and docs](docs/README.md) · [Issues](https://github.com/miladKatebzadeh/backend/issues) · [Security](SECURITY.md)
 
-OpsHub is a Django application for teams investigating service failures. It brings together monitoring signals, build history and runbooks so an operator can review a diagnosis and decide what to do next.
+SolvAIQ is a Django application for teams investigating service failures. It brings together monitoring signals, build history and runbooks so an operator can review a diagnosis and decide what to do next.
+
+For existing installations, the `OPSHUB_` environment variables, `opshub_mcp` module, API headers and deployment identifiers retain their existing names for compatibility.
 
 **Development status** — Use synthetic data in an isolated environment. Shared hosting for independent organizations has not been validated. Keep live remediation disabled.
 
@@ -28,8 +30,8 @@ Suppose a service starts timing out after a deployment. A contributor can explor
 From a terminal with Git and Python 3.12, try the vector client against a temporary HTTP server on your own machine. No Docker, database, model downloads or service credentials are needed.
 
 ```bash
-git clone https://github.com/miladKatebzadeh/backend.git opshub
-cd opshub
+git clone https://github.com/miladKatebzadeh/backend.git solvaiq
+cd solvaiq
 python3 -m unittest apps.knowledge.test_vector_http -v
 ```
 

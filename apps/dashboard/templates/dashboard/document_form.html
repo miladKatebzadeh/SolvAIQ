@@ -1,5 +1,5 @@
 {% extends 'dashboard/base.html' %}
-{% block title %}{{ heading }} | OpsHub{% endblock %}
+{% block title %}{{ heading }} | SolvAIQ{% endblock %}
 {% block content %}
 <a href="{% if document %}{% url 'dashboard:document_detail' document.pk %}{% else %}{% url 'dashboard:knowledge' %}{% endif %}">← Back</a>
 <div class="heading"><div><p class="eyebrow">Operational knowledge</p><h1>{{ heading }}</h1></div></div>

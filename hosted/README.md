@@ -1,6 +1,6 @@
-# OpsHub hosted mode
+# SolvAIQ hosted mode
 
-The Next.js dashboard can use a hosted account service. Each GitHub identity gets one personal workspace. A paired connector opens an outbound WSS connection from a dedicated existing OpsHub runtime. Its Django database, collector, runbooks, Chroma collection and diagnostic engine belong to that workspace. The hosted service persists account and billing identifiers, sessions, monthly analysis counts and completed report text. Incident lists, settings, evidence and document uploads travel through the relay and are not queued or stored there. The existing self-hosted entry points continue to work independently.
+The Next.js dashboard can use a hosted account service. Each GitHub identity gets one personal workspace. A paired connector opens an outbound WSS connection from a dedicated existing SolvAIQ runtime. Its Django database, collector, runbooks, Chroma collection and diagnostic engine belong to that workspace. The hosted service persists account and billing identifiers, sessions, monthly analysis counts and completed report text. Incident lists, settings, evidence and document uploads travel through the relay and are not queued or stored there. The existing self-hosted entry points continue to work independently.
 
 ## Run the hosted stack
 

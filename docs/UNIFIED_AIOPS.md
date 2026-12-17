@@ -372,7 +372,7 @@ python manage.py evaluate_aiops /secure/path/labels.json
 python manage.py evaluate_aiops /secure/path/labels.json --include-dependencies
 ```
 
-Use independent incident ground truth, not OpsHub detections as labels.
+Use independent incident ground truth, not SolvAIQ detections as labels.
 UTF-8 JSON up to 1 MiB, 1–50 nonoverlapping windows per exact source/resource,
 unique case IDs, timezone-aware ISO timestamps, 0 < window length <= 7 days,
 all windows completed before analysis. Example (illustrative, not real data):
@@ -391,7 +391,7 @@ windows. Misses are explicit FN, never zero latency. Precision, recall, F1
 and FPR = FP/(FP+TN) are window-level, not per signal or fleet totals.
 Recovery time is independent supplied restoration time; the
 labeled_time_to_restore metric measures onset-to-restoration (MTTR for
-these labeled cases), not observed execution duration or proof OpsHub
+these labeled cases), not observed execution duration or proof SolvAIQ
 caused recovery. Also report detection-to-restoration, explicitly missing
 recovery labels, counts, arithmetic mean and nearest-rank p50/p95/max.
 Deduplication proxy: number of distinct timely incident IDs beyond one in

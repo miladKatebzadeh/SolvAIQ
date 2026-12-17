@@ -1,4 +1,4 @@
-# OpsHub documentation
+# SolvAIQ documentation
 
 [Project overview](../README.md) · [Local development](development.md) · [Contributing](../CONTRIBUTING.md)
 

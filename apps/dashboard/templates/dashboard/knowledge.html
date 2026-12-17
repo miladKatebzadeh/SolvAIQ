@@ -1,5 +1,5 @@
 {% extends 'dashboard/base.html' %}
-{% block title %}Knowledge base | OpsHub{% endblock %}
+{% block title %}Knowledge base | SolvAIQ{% endblock %}
 {% block content %}
 <div class="heading"><div><p class="eyebrow">Operational knowledge</p><h1>Knowledge base</h1><p class="muted">Search, ingest and curate runbooks for incident diagnosis.</p></div>{% if perms.knowledge.add_knowledgedocument and perms.knowledge.change_knowledgedocument %}<a class="primary" href="{% url 'dashboard:document_create' %}">Ingest runbook</a>{% endif %}</div>
 <section class="panel"><div class="heading"><h2>Collections</h2>{% if perms.knowledge.add_knowledgecollection %}<a href="{% url 'dashboard:collection_create' %}">New collection</a>{% endif %}</div><div class="sources">{% for item in collections %}<div><strong>{{ item.name }}</strong><small>{{ item.active_count }} active documents</small><p>{{ item.description|truncatechars:160 }}</p><a href="?collection={{ item.pk }}">Browse</a>{% if perms.knowledge.change_knowledgecollection %} · <a href="{% url 'dashboard:collection_edit' item.pk %}">Edit</a>{% endif %}</div>{% empty %}<p>No collections yet.</p>{% endfor %}</div></section>

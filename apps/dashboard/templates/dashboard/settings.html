@@ -1,5 +1,5 @@
 {% extends 'dashboard/base.html' %}
-{% block title %}Settings | OpsHub{% endblock %}
+{% block title %}Settings | SolvAIQ{% endblock %}
 {% block content %}
 <div class="heading"><div><p class="eyebrow">System administration</p><h1>System settings</h1><p class="muted">Configure integrations and test saved connections. Credentials are never displayed.</p></div></div>
 <section class="panel"><h2>Safety controls</h2><p>Automatic remediation: {% if values.auto_remediate == '1' %}<strong>Enabled in legacy settings</strong>{% else %}Disabled{% endif %}</p>{% if can_edit %}<form method="post" action="{% url 'dashboard:disable_remediation' %}">{% csrf_token %}<button type="submit">Disable automatic remediation</button></form>{% endif %}<p class="muted">Activation is not offered here. Embedding model: {{ values.embedding_engine }}. Changes require planned reindexing outside this console.</p></section>

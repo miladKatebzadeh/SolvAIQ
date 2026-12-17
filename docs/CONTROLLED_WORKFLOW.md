@@ -50,7 +50,7 @@ exposes arbitrary transitions. All UI decisions are CSRF-protected POSTs.
    expires after one hour; approved plan can be started for 30 minutes.
    Scope changes or resolution before starting invalidate the plan.
 4. The owner records start of manual work. Current permissions and approval
-   validity are checked again. Any actual action is performed outside OpsHub
+   validity are checked again. Any actual action is performed outside SolvAIQ
    through authorized organizational change procedures.
 5. The owner records the manual outcome. An independent verifier records
    pass/fail with evidence. Verification is a human attestation, not automatic
