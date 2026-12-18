@@ -8,6 +8,7 @@ EXPECTED_NETWORKS = {
     'redis': {'broker'},
     'cache': {'telemetry'},
     'migrate': {'database'},
+    'setup-admin': {'database'},
     'web': {'database', 'broker', 'telemetry', 'integrations'},
     'diagnostics': {'database', 'broker', 'integrations'},
     'maintenance': {'database', 'broker', 'telemetry', 'integrations'},

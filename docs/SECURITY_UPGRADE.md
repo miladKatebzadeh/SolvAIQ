@@ -40,6 +40,37 @@ CREATE grant or unrelated owner tables. The application role has DML on
 owner tables except django_migrations and access to sequences. Keep
 independent customers on separate runtimes. Do not delete data on failure.
 
+## Optional first administrator
+
+After configuring the runtime and exporting the database owner password,
+run the following from Bash to create the first administrator during startup:
+
+```bash
+read -rp "Administrator username: " OPSHUB_BOOTSTRAP_ADMIN_USERNAME
+read -rsp "Administrator password (16+ characters): " OPSHUB_BOOTSTRAP_ADMIN_PASSWORD
+echo
+export OPSHUB_BOOTSTRAP_ADMIN_USERNAME OPSHUB_BOOTSTRAP_ADMIN_PASSWORD
+docker compose --env-file .env.runtime up -d --build
+unset OPSHUB_BOOTSTRAP_ADMIN_USERNAME OPSHUB_BOOTSTRAP_ADMIN_PASSWORD
+```
+
+The `setup-admin` service runs after migration using the restricted
+application database role. No bootstrap variables means a successful no-op.
+An existing superuser is never reset or replaced; an existing regular user
+is never promoted. The password is hashed by Django and is not logged.
+Do not put bootstrap credentials in the Dockerfile, build args, repository
+or shared runtime env file. Docker administrators can inspect one-shot
+container environment values, so after successful startup remove the
+completed setup container:
+
+```bash
+docker compose --env-file .env.runtime rm -f setup-admin
+```
+
+Subsequent normal startups need no bootstrap credentials. Alternatively,
+create an administrator interactively with `docker compose --env-file
+.env.runtime exec web python manage.py createsuperuser`.
+
 ## Compatibility
 
 - DRF APIs including telemetry require X-API-Key matching OPSHUB_API_KEY.
