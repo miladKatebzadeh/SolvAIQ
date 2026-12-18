@@ -18,6 +18,8 @@ x-app: &app
     DB_USER: opshub_runtime
     OPSHUB_DB_ADMIN_PASSWORD: ""
     OPSHUB_DB_ADMIN_USER: ""
+    OPSHUB_BOOTSTRAP_ADMIN_USERNAME: ""
+    OPSHUB_BOOTSTRAP_ADMIN_PASSWORD: ""
     DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in runtime env}
     OPSHUB_DJANGO_UI_ENABLED: "1"
     OPSHUB_DIAGNOSTIC_BACKEND: celery
@@ -83,8 +85,26 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+  setup-admin:
+    <<: *app
+    environment:
+      <<: *app-env
+      OPSHUB_BOOTSTRAP_ADMIN_USERNAME: ${OPSHUB_BOOTSTRAP_ADMIN_USERNAME:-}
+      OPSHUB_BOOTSTRAP_ADMIN_PASSWORD: ${OPSHUB_BOOTSTRAP_ADMIN_PASSWORD:-}
+    command: ["python", "manage.py", "bootstrap_admin"]
+    restart: "no"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
   web:
     <<: *worker
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      setup-admin:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
     ports:
       - "127.0.0.1:${OPSHUB_WEB_PORT:-8000}:3000"
     healthcheck:

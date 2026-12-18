@@ -7,6 +7,9 @@ on:
       - 'deployments/celery/check_image.py'
       - 'requirements*.txt'
       - '.dockerignore'
+      - 'compose.yaml'
+      - 'apps/dashboard/management/commands/bootstrap_admin.py'
+      - 'apps/dashboard/test_bootstrap_admin.py'
       - '.github/workflows/cpu-image.yml'
 permissions:
   contents: read
@@ -27,3 +30,33 @@ jobs:
           test "$bytes" -lt 1073741824
           docker run --rm solvaiq:cpu python deployments/celery/check_image.py 0
           docker run --rm solvaiq:cpu python -m unittest apps.knowledge.test_vector_http
+
+      - name: Test first administrator bootstrap
+        run: docker run --rm solvaiq:cpu python manage.py test apps.dashboard.test_bootstrap_admin
+      - name: Exercise Compose administrator setup against PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          docker tag solvaiq:cpu opshub-local:celery
+          export OPSHUB_DB_ADMIN_PASSWORD="$(openssl rand -hex 32)"
+          export OPSHUB_BOOTSTRAP_ADMIN_USERNAME=ci-admin
+          export OPSHUB_BOOTSTRAP_ADMIN_PASSWORD="$(openssl rand -hex 32)"
+          {
+            echo "DJANGO_SECRET_KEY=$(openssl rand -hex 32)"
+            echo "DB_PASSWORD=$(openssl rand -hex 32)"
+            echo "OPSHUB_API_KEY=$(openssl rand -hex 32)"
+            echo "OPSHUB_CREDENTIAL_KEY=$(openssl rand -base64 32 | tr '+/' '-_')"
+            echo "FLOWER_BASIC_AUTH=admin:$(openssl rand -hex 32)"
+            echo "DJANGO_DEBUG=0"
+          } > .env.runtime
+          trap 'docker compose --env-file .env.runtime down --volumes; rm -f .env.runtime' EXIT
+          docker compose --env-file .env.runtime config --quiet
+          docker compose --env-file .env.runtime up -d --no-build setup-admin
+          docker compose --env-file .env.runtime wait setup-admin
+          docker compose --env-file .env.runtime logs setup-admin | grep 'Initial administrator created.'
+          export OPSHUB_BOOTSTRAP_ADMIN_USERNAME=another-admin
+          docker compose --env-file .env.runtime up -d --no-build setup-admin
+          docker compose --env-file .env.runtime wait setup-admin
+          docker compose --env-file .env.runtime logs setup-admin | grep 'Administrator already exists; no account changed.'
+          docker compose --env-file .env.runtime run --rm --no-deps setup-admin python manage.py shell -c "from django.contrib.auth import get_user_model; import os; u=get_user_model().objects.get(username='ci-admin'); assert u.is_superuser and u.is_staff and u.check_password(os.environ['OPSHUB_BOOTSTRAP_ADMIN_PASSWORD']); assert get_user_model().objects.filter(is_superuser=True).count() == 1"
