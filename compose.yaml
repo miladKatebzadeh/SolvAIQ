@@ -7,6 +7,7 @@ x-app: &app
     context: .
     dockerfile: deployments/celery/Dockerfile
     args:
+      OPSHUB_INSTALL_LAYA: ${OPSHUB_INSTALL_LAYA:-0}
       OPSHUB_INSTALL_MCP: ${OPSHUB_INSTALL_MCP:-0}
   env_file: ${OPSHUB_ENV_FILE:-.env.runtime}
   environment: &app-env

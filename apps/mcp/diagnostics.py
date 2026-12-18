@@ -132,6 +132,12 @@ def warmup_laya():
         _laya_checked = True
         _laya_model = None
         return
+    from importlib.util import find_spec
+    if find_spec('laya') is None:
+        logger.info('Optional Laya router not installed. Using keyword routing.')
+        _laya_checked = True
+        _laya_model = None
+        return
     with _laya_lock:
         if _laya_checked or _laya_loading:
             return

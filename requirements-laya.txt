@@ -1,0 +1,2 @@
+# Install CPU PyTorch first (see docs/CELERY_REDIS.md).
+laya>=0.4,<1
