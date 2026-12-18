@@ -1,5 +1,28 @@
 # Durable diagnostic processing with Celery and Redis
 
+## CPU image
+
+The default build uses ONNX Runtime for MiniLM and keyword routing in place of
+Laya. Ollama stays external. Custom SentenceTransformer embeddings and the
+optional reranker still require a separate image with their dependencies.
+Keep the Compose project name and existing database credentials unchanged.
+
+To build and inspect the shared image without starting services, export the
+existing database owner password as described in [the installation guide](SECURITY_UPGRADE.md#installation), then run:
+
+```bash
+docker compose --env-file .env.runtime build web
+docker image inspect opshub-local:celery --format '{{.Size}}'
+docker run --rm opshub-local:celery python deployments/celery/check_image.py 0
+```
+
+For the optional Laya router, set `OPSHUB_INSTALL_LAYA=1` in the shell before
+building (or pass `--build-arg OPSHUB_INSTALL_LAYA=1` with docker build).
+This downloads CPU PyTorch and adds substantial size. Use check_image.py 1
+for this variant. Disabling Laya at runtime alone cannot remove installed
+packages. The runtime Python environment lives in /opt/venv. In a derived
+image use `/usr/local/bin/python -m pip --python /opt/venv install` to extend it.
+
 ## Scope and design
 This is the first production-oriented migration of the local Django AI Lab queue.
 The existing REST diagnostic route, standalone collector, and synchronous knowledge

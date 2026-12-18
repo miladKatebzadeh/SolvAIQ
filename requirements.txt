@@ -12,7 +12,7 @@ onnxruntime>=1.20,<2
 tokenizers>=0.20,<1
 pypdf>=5.0
 langfuse>=3
-laya>=0.4
+# Optional router and its PyTorch dependencies live in requirements-laya.txt.
 PyYAML>=6.0
 whitenoise>=6.8,<7
 cryptography>=50.0.2,<51

@@ -1,0 +1,29 @@
+name: CPU container
+on:
+  pull_request:
+    paths:
+      - 'dockerfile'
+      - 'deployments/celery/Dockerfile*'
+      - 'deployments/celery/check_image.py'
+      - 'requirements*.txt'
+      - '.dockerignore'
+      - '.github/workflows/cpu-image.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build and measure the default Compose image
+        run: |
+          docker build -f deployments/celery/Dockerfile -t solvaiq:cpu .
+          bytes=$(docker image inspect solvaiq:cpu --format '{{.Size}}')
+          echo "Default image size in bytes $bytes" >> "$GITHUB_STEP_SUMMARY"
+          echo "Image bytes $bytes"
+          test "$bytes" -lt 1073741824
+          docker run --rm solvaiq:cpu python deployments/celery/check_image.py 0
+          docker run --rm solvaiq:cpu python -m unittest apps.knowledge.test_vector_http
