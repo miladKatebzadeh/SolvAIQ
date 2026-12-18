@@ -8,7 +8,7 @@ from deployments.celery.check_topology import check
 def fixture():
     memberships = {
         'postgres': ['database'], 'redis': ['broker'], 'cache': ['telemetry'],
-        'migrate': ['database'], 'beat': ['broker'],
+        'migrate': ['database'], 'setup-admin': ['database'], 'beat': ['broker'],
         'flower': ['broker', 'management'],
         'web': ['database', 'broker', 'telemetry', 'integrations'],
         'maintenance': ['database', 'broker', 'telemetry', 'integrations'],
@@ -42,6 +42,8 @@ class TopologyTests(unittest.TestCase):
     def test_altered_service_and_network_policy(self):
         alterations = [
             lambda d: d['services']['web']['networks'].update(management=None),
+            lambda d: d['services']['setup-admin']['networks'].update(integrations=None),
+            lambda d: d['services']['setup-admin'].update(extra_hosts=['host:host-gateway']),
             lambda d: d['services']['collector']['networks'].pop('telemetry'),
             lambda d: d['services'].update(extra={'networks': {'integrations': None}}),
             lambda d: d['networks']['database'].update(internal=False),

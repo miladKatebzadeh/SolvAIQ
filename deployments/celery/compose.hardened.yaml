@@ -12,6 +12,11 @@ services:
     extra_hosts: !reset []
     environment:
       OPSHUB_HARDENED_RUNTIME: "1"
+  setup-admin:
+    networks: [database]
+    extra_hosts: !reset []
+    environment:
+      OPSHUB_HARDENED_RUNTIME: "1"
   web:
     networks: [database, broker, telemetry, integrations]
     environment:
